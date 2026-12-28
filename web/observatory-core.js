@@ -21,7 +21,7 @@
  function observe(mesh,deg,u=0,dist=10,opts={}){
    const st=mesh.st,i=deg*Math.PI/180,si=Math.sin(i),ci=Math.cos(i),uNorm=1-u/3;
    const vis=[];let area=0,bol=0,blue=0,red=0,mean=0,varV=0,lineWeight=0;
-   for(let p of mesh.points){let mu=si*p.nx+ci*p.nz;if(mu<=0)continue;let geom=p.a*mu,weight=geom*(1-u+u*mu)/uNorm,vel=-st.rot.Omega*p.y*si/1e5,b=C.sigma*p.T**4/Math.PI*weight,wl=planck(550,p.T)*weight;
+   for(let p of mesh.points){let mu=si*p.nx+ci*p.nz;if(mu<=0)continue;let geom=p.a*mu,weight=geom*(1-u+u*mu)/uNorm,vel=st.rot.Omega*p.y*si/1e5,b=C.sigma*p.T**4/Math.PI*weight,wl=planck(550,p.T)*weight;
      area+=geom;bol+=b;blue+=planck(440,p.T)*weight;red+=wl;mean+=wl*vel;varV+=wl*vel*vel;lineWeight+=wl;
      vis.push({...p,mu,weight,vel,b,wl,px:p.y/st.rot.Req,py:(-ci*p.x+si*p.z)/st.rot.Req});
    }
