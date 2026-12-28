@@ -13,7 +13,7 @@ const LIST = [
   ['sun', 'zams', [{ Z: 0.018, Xs: 0.715, Xc: 0.4135, w: 0.5, alpha: 2.1216, rot: 0.0084 }]], // alpha and Xc from tools/fit.js sun alpha,Xc R=1,L=1
   ['richdwarf', 'zams', [{ M: 0.9, Z: 0.045, Xs: 0.66, Xc: 0.45, w: 0.5, rot: 0.006 }]],
   ['subdwarf', 'zams', [{ M: 0.7, Z: 0.0006, Xs: 0.752, Xc: 0.55, w: 0.5, rot: 0.004 }]],
-  ['procyon', 'zams', [{ M: 1.5, Z: 0.018, Xs: 0.715 }, { Xc: 0.12, qc: 0.07, w: 0.2, rot: 0.02 }]],
+  ['procyon', 'zams', [{ M: 1.478, Z: 0.016, Xs: 0.70 }, { Xc: 0.1609, qc: 0.07, w: 0.2, rot: 0.02 }]], // Xc from tools/fit.js procyon Xc R=2.048 M=1.478,Xs=0.70,Z=0.016
   ['sirius', 'zams', [{ M: 2.06, Z: 0.02, Xc: 0.55, qc: 0.12, w: 0.1, rot: 0.06 }]],
   ['altair', 'zams', [{ M: 1.8, Z: 0.02, Xc: 0.6, qc: 0.1, w: 0.1 }, { rot: 0.9 }]],
   ['vega', 'zams', [{ M: 2.15, Z: 0.009, Xs: 0.73, Xc: 0.4, qc: 0.12, w: 0.12 }, { rot: 0.85 }]],

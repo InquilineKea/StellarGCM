@@ -113,6 +113,14 @@ corona.
   bulges and changes colour with the pattern (exaggerated), the cut faces show the motion with
   depth as node shells, and a chart plots the displacement against radius. Orders with the
   rotation and against it run in opposite directions.
+- The Procyon preset is fitted: mass 1.478 Suns (the astrometric mass, quoted from memory), metals
+  0.016 and surface hydrogen 0.70 chosen by hand, and core hydrogen from
+  `node tools/fit.js procyon Xc R=2.048 M=1.478,Xs=0.70,Z=0.016` so that the radius matches the
+  interferometric 2.048 Suns (Kervella et al. 2004). Brightness (6.89 Suns) and surface
+  temperature (6,534 K) then come out close to the measured values without being fitted. The
+  model's large separation is 54.5 µHz against about 55 µHz measured (Bedding et al. 2010).
+- "Share this run" in the header copies a link that holds the model's parameters and solution,
+  the flow settings and the view; opening it restores that run.
 - The Sun preset is calibrated (`node tools/fit.js sun alpha,Xc R=1,L=1`). Against the measured
   solar frequencies of Broomhall et al. 2009 (BiSON, `web/seismo-data.js`), 81 modes of degree 0
   to 3 match with differences from −5 µHz at low frequency to +7 µHz at high frequency (root
@@ -143,7 +151,7 @@ re-checked here):
 | Preset | Radius (Suns) | Brightness (Suns) | Surface temperature (K) | Real star, roughly |
 |---|---|---|---|---|
 | Sun | 1.00 | 1.00 | 5,772 | calibrated to 1, 1; convection zone base 0.722 of the radius (real 0.713) |
-| Procyon A | 2.14 | 6.4 | 6,277 | 2.05, 6.9, 6,530 |
+| Procyon A | 2.05 | 6.9 | 6,534 | 2.05, 6.9, 6,530; fitted, see below |
 | Sirius A | 1.84 | 20 | 8,996 | 1.71, 25, 9,940 |
 | Altair | 1.78 | 10.8 | 7,825 | 1.6 to 2.0, 10.6, 6,900 to 8,500 |
 | Vega | 2.06 | 33 | 9,602 | 2.4 to 2.8, 40 to 47, 8,900 to 10,100 |

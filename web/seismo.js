@@ -20,18 +20,19 @@
       for (let k = 1; k <= NA && tau > t1; k++) { const dl = -0.08, g = C.G * M / (r * r), k1 = kapAt(P, Tof(tau)), tm = Math.max(tau + 0.5 * dl * k1 * P / g, 0.3 * tau), Pm = P * Math.exp(0.5 * dl), k2 = kapAt(Pm, Tof(tm)), rm = e.rho; // steps in ln P: d tau = kappa P / g d ln P
         const tn = tau + dl * k2 * Pm / g; if (!(tn > 0)) break; r -= dl * Pm / (rm * g); P *= Math.exp(dl); tau = tn;
         const T = Tof(tau); S.eos(P, T, q0.X, q0.Y, q0.Z + q0.co, AZ, e, rho); rho = e.rho; if (!(rho > 0) || !isFinite(P)) break;
-        p.push({ r, m: M, P, T, rho, X: q0.X, Y: q0.Y, Z: q0.Z, co: q0.co, delta: e.delta, gradAd: e.gradAd, grad: Math.log(T / Tp) / Math.log(P / Pp), conv: false, g: C.G * M / (r * r) }); Tp = T; Pp = P; } }
+        p.push({ r, m: M, P, T, rho, X: q0.X, Y: q0.Y, Z: q0.Z, co: q0.co, delta: e.delta, gradAd: e.gradAd, grad: Math.log(T / Tp) / Math.log(P / Pp), conv: false, atm: true, g: C.G * M / (r * r) }); Tp = T; Pp = P; } }
     const n = p.length, f = () => new Float64Array(n), o = { n, R, M, x: f(), lx: f(), V: f(), G1: f(), U: f(), c1: f(), A: f(), c: f(), rho: f(), N2: f(), conv: f() }, e = {}, eps = 1e-4;
     const rhoAt = (q, c) => { S.eos(q.P, q.T, c.X, c.Y, c.Z + c.co, (c.Z * 15.5 + c.co * 13.7) / (c.Z + c.co + 1e-30), e, q.rho); return e.rho; };
+    let G1ph = 5 / 3;
     for (let i = 0; i < n; i++) { const q = p[i]; S.eos(q.P * (1 + eps), q.T, q.X, q.Y, q.Z + q.co, (q.Z * 15.5 + q.co * 13.7) / (q.Z + q.co + 1e-30), e, q.rho);
-      const al = Math.log(e.rho / q.rho) / Math.log(1 + eps), G1 = 1 / Math.max(al - q.delta * q.gradAd, 0.3);
+      const al = Math.log(e.rho / q.rho) / Math.log(1 + eps), G1e = 1 / Math.max(al - q.delta * q.gradAd, 0.3), G1 = q.atm ? Math.max(G1e, G1ph) : (G1ph = G1e); // above the photosphere radiation is not trapped, so the equation of state's radiation term must not soften the gas
       o.x[i] = q.r / R; o.lx[i] = Math.log(o.x[i]); o.V[i] = C.G * q.m * q.rho / (q.r * q.P); o.G1[i] = G1; o.U[i] = 4 * Math.PI * q.rho * q.r * q.r * q.r / q.m; o.c1[i] = Math.pow(q.r / R, 3) * M / q.m;
       o.c[i] = Math.sqrt(G1 * q.P / q.rho); o.rho[i] = q.rho; o.conv[i] = q.conv ? 1 : 0; o.A[i] = o.V[i] * q.delta * (q.gradAd - q.grad); }
     for (let i = 1; i < n - 1; i++) { const a = p[i - 1], b = p[i + 1], q = p[i]; if (a.X !== b.X || a.Y !== b.Y || a.co !== b.co) o.A[i] -= Math.log(rhoAt(q, b) / rhoAt(q, a)) / (o.lx[i + 1] - o.lx[i - 1]); } // composition gradient
     for (let i = 0; i < n; i++) o.N2[i] = o.A[i] * C.G * p[i].m / Math.pow(p[i].r, 3);
     o.nuDyn = Math.sqrt(C.G * M / (R * R * R)) / (2 * Math.PI); o.w2of = (nu) => Math.pow(nu / o.nuDyn, 2);
     let tau = 0; const t = f(); for (let i = 1; i < n; i++) { tau += (p[i].r - p[i - 1].r) * 0.5 * (1 / o.c[i] + 1 / o.c[i - 1]); t[i] = tau; } o.tau = t; o.T = tau + p[0].r / o.c[0];
-    const q = p[n - 1]; o.nuAc = o.c[n - 1] * q.rho * q.g / (4 * Math.PI * q.P); o.Teff = pr.Teff; o.L = pr.L;
+    const q = p[n - 1]; o.nuAc = 0; for (let i = n - 1; i >= 0 && (p[i].atm || i === n - 1); i--) o.nuAc = Math.max(o.nuAc, o.c[i] * p[i].rho * p[i].g / (4 * Math.PI * p[i].P)); o.Teff = pr.Teff; o.L = pr.L;
     return o;
   }
   // ---- radial modes -----------------------------------------------------------------------------------------------------------------
