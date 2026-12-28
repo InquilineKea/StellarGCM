@@ -216,6 +216,10 @@ small.
   lengthens the cycle, but at three quarters of the chosen speed the field stops reversing. A
   high-latitude branch of field remains, the cycle length has not been checked on any other star,
   and the rotation equation still uses the older, gentler flow.
+- The surface drawing is a picture, not a simulation: granules are drawn at a size scaled from the
+  Sun's with the surface pressure scale height but no finer than 170 per radius (about 4 times too
+  large on the Sun), the colour of cool stars is deepened, and the red rim and corona are drawn only
+  on stars with a deep outer convection zone, with shapes from noise, not from the model's field.
 - Spots, loops, prominences, flares and reconnection are rules with chosen rates. Spot and loop
   sizes are drawn several times too large, and spots live seconds on screen while the flow model
   runs through a cycle in under a minute. There is no resolved 3D MHD.

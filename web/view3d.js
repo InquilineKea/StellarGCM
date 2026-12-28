@@ -5,7 +5,7 @@
   const VS = 'attribute vec2 p; varying vec2 v; void main(){ v = p; gl_Position = vec4(p, 0., 1.); }';
   const FS = `precision highp float;
 varying vec2 v;
-uniform mat3 uCam; uniform float uDist, uAspect, uTime, uW, uPuls, uGran, uGranAmp, uCut, uWindAmp, uWindSpeed, uSpot, uBright;
+uniform mat3 uCam; uniform float uDist, uAspect, uTime, uW, uPuls, uGran, uGranAmp, uCut, uWindAmp, uWindSpeed, uSpot, uBright, uPx;
 uniform vec3 uPhase, uWindCol; uniform sampler2D uTex, uSurf, uModeT;
 uniform vec4 uMode; // oscillation pattern on the surface: degree l, order m, amplitude, phase
 uniform vec4 uSp[14], uFl[7], uLp[60], uLc[10]; // spots (direction, angular radius), flares (direction, brightness), loop points, loop colour and width
@@ -27,20 +27,38 @@ float sdf(vec3 p){ return length(p) - rSurf(p); }
 vec3 normalAt(vec3 p){ vec2 e = vec2(.002, 0.); return normalize(vec3(sdf(p + e.xyy) - sdf(p - e.xyy), sdf(p + e.yxy) - sdf(p - e.yxy), sdf(p + e.yyx) - sdf(p - e.yyx))); }
 bool inCut(vec3 p){ return uCut > .5 && p.x > 0. && p.y > 0. && p.z > 0.; }
 float march(vec3 o, vec3 d, float t){ for (int i = 0; i < 64; i++) { float f = sdf(o + d * t); if (f < .0006) return t; t += f * .8; if (t > 30.) break; } return -1.; }
+vec2 cells2(vec3 x){ vec3 i = floor(x), f = fract(x); float d1 = 9., d2 = 9.; // distances to the nearest and second nearest cell centre: their difference is small in the lanes between cells
+  for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) for (int c = -1; c <= 1; c++) { vec3 o = vec3(float(a), float(b), float(c)), q = o + vec3(hash(i + o), hash(i + o + 7.3), hash(i + o + 13.7)) - f; float d = dot(q, q); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
+  return sqrt(vec2(d1, d2)); }
 vec3 surface(vec3 p, vec3 d){
-  float r = length(p), ct = p.y / r, lat = acos(clamp(ct, -1., 1.)) / 3.14159265, c2 = ct * ct;
+  float r = length(p), ct = p.y / r, lat = acos(clamp(ct, -1., 1.)) / 3.14159265;
   vec4 sf = texture2D(uSurf, vec2(lat, .25)), sp = texture2D(uSurf, vec2(lat, .75));
-  float ph = uPhase.x + uPhase.y * c2 + uPhase.z * c2 * c2, cs = cos(ph), sn = sin(ph); vec3 q = vec3(p.x * cs + p.z * sn, p.y, -p.x * sn + p.z * cs) / r;
-  float gr = 1. - cells(q * uGran + vec3(0., uTime * .05, 0.)), fine = noise(q * uGran * 3.1 + uTime * .11);
-  float tex = 1. + uGranAmp * ((gr - .45) * 1.6 + (fine - .5) * .5);
-  float act = sp.r * uSpot, spots = 0.; vec3 pn = p / r, flc = vec3(0.); float rag = 1. + .5 * (noise(q * 60.) - .5);
-  for (int i = 0; i < 14; i++) { float rad = uSp[i].w; if (rad <= 0.) continue; float dd = length(pn - uSp[i].xyz) * rag; // umbra and penumbra of each spot
-    spots = max(spots, max(.5 * smoothstep(rad, rad * .8, dd), .92 * smoothstep(rad * .55, rad * .42, dd))); }
+  float cs = cos(uPhase.x), sn = sin(uPhase.x); vec3 q = vec3(p.x * cs + p.z * sn, p.y, -p.x * sn + p.z * cs) / r; // the pattern turns rigidly: granules live minutes, so shear never winds them up
+  vec3 n = normalAt(p); float mu = max(dot(n, -d), 0.);
+  // granulation: bright cells with dark lanes at the model's cell size, faded out where a cell is smaller than about two pixels, over a coarser network
+  float px = uPx / uGran * (.35 + .65 * mu), vis = smoothstep(1.6, 4.5, px);
+  vec3 wq = q * uGran; wq += .35 * (vec3(noise(wq * 1.7), noise(wq * 1.7 + 5.2), noise(wq * 1.7 + 9.4)) - .5); // bend the cell edges so granules are rounded, not polygons
+  vec2 g1 = cells2(wq + vec3(0., uTime * .09, 0.)), g2 = cells2(q * uGran * .16 + vec3(0., uTime * .012, 0.));
+  float gran = smoothstep(.0, .34, g1.y - g1.x) * (1.12 - .55 * g1.x) * (.9 + .2 * noise(wq * .8 + 2.1)), net = smoothstep(0., .16, g2.y - g2.x);
+  float mott = noise(q * uGran * .45 + uTime * .03) - .5;
+  float tex = 1. + uGranAmp * (vis * (gran - .72) * 1.5 + (1. - vis) * mott * .5 + (net - .85) * .35 + mott * .25);
+  float cool = clamp((1. - tex) * 2.2, 0., 1.); // lanes are cooler, so darker and redder
+  float act = sp.r * uSpot, umb = 0., pen = 0., prox = 0.; vec3 pn = p / r, flc = vec3(0.); float rag = 1. + .45 * (noise(q * 70.) - .5);
+  for (int i = 0; i < 14; i++) { float rad = uSp[i].w * .7; if (rad <= 0.) continue; vec3 c = uSp[i].xyz, w = pn - c; float d0 = length(w), dd = d0 * rag;
+    prox = max(prox, exp(-d0 * d0 / (rad * rad * 9.)));
+    if (d0 > rad * 1.6) continue; vec3 t1 = normalize(cross(c, vec3(.03, 1., .07))), t2 = cross(c, t1); float ang = atan(dot(w, t2), dot(w, t1));
+    float fil = .5 + .5 * sin(ang * 46. + 5. * noise(vec3(ang * 7., dd / rad * 4., float(i)))); // fibres of the penumbra running outward
+    pen = max(pen, smoothstep(rad * (1. + .1 * fil), rad * .86, dd) * (.38 + .22 * fil)); umb = max(umb, smoothstep(rad * .52, rad * .40, dd)); }
   for (int i = 0; i < 7; i++) { float I = uFl[i].w; if (I <= 0.) continue; float dd = length(pn - uFl[i].xyz); flc += vec3(1., .95, .88) * I * (2.5 * exp(-dd * dd / .0016) + .35 * exp(-dd * dd / .02)); } // flare ribbons and glow
-  float fac = smoothstep(.5, .75, noise(q * 14. + 3.7)) * act * .25;
+  float fac = (1. - net) * (.25 * act + 1.1 * prox * uSpot) * (1. - .75 * mu) * (1. - pen * 2.); // bright faculae along the network around active regions, clearest near the limb
   float osc = .3 * uMode.z * modeAt(p);
-  vec3 n = normalAt(p); float mu = max(dot(n, -d), 0.), limb = .35 + .65 * pow(mu, .6);
-  return sf.rgb * (1. + osc * vec3(1.2, .2, -1.)) * uBright * tex * limb * (1. - spots) * (1. + fac * (1. - mu)) + flc;
+  float lum = dot(sf.rgb, vec3(.3, .6, .1)); float warm = smoothstep(0., .12, sf.r - sf.b);
+  vec3 limb = (.38 + .62 * pow(mu, .8)) * mix(vec3(1.), vec3(1., mix(.80, 1., mu), mix(.58, 1., mu)), .3 + .7 * warm); // darker and redder toward the edge
+  vec3 base = pow(max(mix(vec3(lum), sf.rgb, mix(1.15, 3.6, warm)), 0.), vec3(mix(1., 1.6, warm))) * mix(1., .88, warm) * (1. + osc * vec3(1.2, .2, -1.));
+  // display choice: the colour of cool stars is deepened, since a 5,800 K surface is nearly white to the eye
+  vec3 col = base * uBright * tex * mix(vec3(1.), vec3(.80, .52, .30), cool * min(uGranAmp * 4., 1.)) * limb;
+  col = mix(col, col * vec3(.50, .36, .26), pen); col = mix(col, col * vec3(.09, .06, .05), umb);
+  return col * (1. + max(fac, 0.) * .9) + flc;
 }
 vec3 face(vec3 p, vec3 n){
   float r = length(p), s = clamp(r / rSurf(p), 0., 1.), lat = acos(clamp(p.y / max(r, 1e-6), -1., 1.)) / 3.14159265;
@@ -69,7 +87,13 @@ void main(){
     float streak = .6 + .8 * noise(vec3(dirn * 5.) + vec3(0., 0., floor(0.) )) * noise(dirn * 11. + vec3(bb * 2.5 - uTime * uWindSpeed));
     col += uWindCol * uWindAmp * colm * streak * smoothstep(8., 1., bb); }
   if (tHit > 0.) { vec3 p = ro + rd * tHit; vec3 c = isFace ? face(p, fn) : surface(p, rd); col = mix(col * .35, c, 1.); if (!isFace) col += uWindCol * uWindAmp * .15; }
-  else { float b = length(cross(ro, rd)); col += texture2D(uSurf, vec2(.5, .25)).rgb * uBright * .16 * exp(-max(b - uPuls, 0.) * 22.) * step(uPuls * .75, b); } // thin glow at the limb
+  else { float b = length(cross(ro, rd)), h = max(b - uPuls, 0.); vec3 pc = ro - rd * dot(ro, rd), dn = normalize(pc + 1e-5);
+    col += texture2D(uSurf, vec2(.5, .25)).rgb * uBright * .16 * exp(-h * 22.) * step(uPuls * .75, b); // thin glow at the limb
+    if (uSpot > 0.) { // stars with a magnetic envelope: a thin red chromosphere with spicules, and a faint corona with streamers that are widest at low latitudes
+      float cs = cos(uPhase.x), sn = sin(uPhase.x); vec3 dq = vec3(dn.x * cs + dn.z * sn, dn.y, -dn.x * sn + dn.z * cs);
+      float spic = .007 * (.5 + noise(dq * 90. + uTime * .2)); col += vec3(.95, .16, .12) * .7 * smoothstep(spic, spic * .3, h) * step(uPuls * .9, b);
+      float str = pow(noise(dq * 3.2 + vec3(0., 0., uTime * .01)), 2.) * (1.25 - abs(dn.y)) + .25 * noise(dq * 9.);
+      col += vec3(.95, .93, 1.) * .11 * (exp(-h * 5.) * str * 1.6 + exp(-h * 14.)) * step(uPuls * .9, b); } }
   // magnetic loops, prominences and flares above the surface: glow around arcs given as chains of points
   for (int l = 0; l < 10; l++) { vec4 lc = uLc[l]; if (lc.a <= 0.) continue;
     for (int k = 0; k < 5; k++) { vec3 a = uLp[l * 6 + k].xyz, u = uLp[l * 6 + k + 1].xyz - a, w0 = ro - a; float A = dot(u, u), Bq = dot(u, rd), Cc = dot(u, w0), D = dot(rd, w0);
@@ -85,7 +109,7 @@ void main(){
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr)); gl.useProgram(pr);
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const U = {}; for (const n of ['uCam', 'uDist', 'uAspect', 'uTime', 'uW', 'uPuls', 'uGran', 'uGranAmp', 'uCut', 'uWindAmp', 'uWindSpeed', 'uSpot', 'uBright', 'uPhase', 'uWindCol', 'uTex', 'uSurf', 'uSp', 'uFl', 'uLp', 'uLc', 'uMode', 'uModeT']) U[n] = gl.getUniformLocation(pr, n);
+    const U = {}; for (const n of ['uCam', 'uDist', 'uAspect', 'uTime', 'uW', 'uPuls', 'uGran', 'uGranAmp', 'uCut', 'uWindAmp', 'uWindSpeed', 'uSpot', 'uBright', 'uPx', 'uPhase', 'uWindCol', 'uTex', 'uSurf', 'uSp', 'uFl', 'uLp', 'uLc', 'uMode', 'uModeT']) U[n] = gl.getUniformLocation(pr, n);
     const tex = (unit) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); return t; };
     const tInt = tex(0), tSurf = tex(1), tMode = tex(2); gl.uniform1i(U.uTex, 0); gl.uniform1i(U.uSurf, 1); gl.uniform1i(U.uModeT, 2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 255]));
@@ -100,7 +124,7 @@ void main(){
       // camera basis (columns: right, up, back), orbiting the star about its rotation axis (y)
       gl.uniformMatrix3fv(U.uCam, false, new Float32Array([cy, 0, -sy, -sy * sp, cp, -cy * sp, sy * cp, sp, cy * cp]));
       gl.uniform1f(U.uDist, S.dist); gl.uniform1f(U.uAspect, w / h); gl.uniform1f(U.uTime, S.time); gl.uniform1f(U.uW, S.w); gl.uniform1f(U.uPuls, S.puls); gl.uniform1f(U.uGran, S.gran); gl.uniform1f(U.uGranAmp, S.granAmp);
-      gl.uniform1f(U.uCut, S.cut); gl.uniform1f(U.uWindAmp, S.windAmp); gl.uniform1f(U.uWindSpeed, S.windSpeed); gl.uniform1f(U.uSpot, S.spot); gl.uniform1f(U.uBright, S.bright); gl.uniform3fv(U.uPhase, S.phase); gl.uniform3fv(U.uWindCol, S.windCol); gl.uniform4fv(U.uMode, S.mode); gl.uniform4fv(U.uSp, S.sp); gl.uniform4fv(U.uFl, S.fl); gl.uniform4fv(U.uLp, S.lp); gl.uniform4fv(U.uLc, S.lc);
+      gl.uniform1f(U.uCut, S.cut); gl.uniform1f(U.uWindAmp, S.windAmp); gl.uniform1f(U.uWindSpeed, S.windSpeed); gl.uniform1f(U.uSpot, S.spot); gl.uniform1f(U.uBright, S.bright); gl.uniform1f(U.uPx, h / (0.84 * S.dist)); gl.uniform3fv(U.uPhase, S.phase); gl.uniform3fv(U.uWindCol, S.windCol); gl.uniform4fv(U.uMode, S.mode); gl.uniform4fv(U.uSp, S.sp); gl.uniform4fv(U.uFl, S.fl); gl.uniform4fv(U.uLp, S.lp); gl.uniform4fv(U.uLc, S.lc);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     let drag = null;

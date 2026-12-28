@@ -143,7 +143,8 @@
   function refreshStar() {
     const st = cur.star, n = st.x.length, S = view.S, L = st.L[n - 1] / Lsun, env = outerEnvelope(st);
     S.w = st.rot.w; S.windAmp = st.wind.mdot > 0 ? clamp((Math.log10(st.wind.mdot) + 9.5) / 4.5, 0, 1) * 1.1 : 0; S.windCol = st.Teff > 10000 ? [0.55, 0.72, 1] : st.Teff < 4500 ? [1, 0.42, 0.18] : [1, 0.9, 0.7]; S.windSpeed = 0.25 + 0.25 * Math.log10(Math.max(st.wind.vinf, 1));
-    const hps = interp(st.x, st.hp, 0.96); S.gran = clamp(0.5 / Math.max(hps, 1e-4), 5, 42); S.granAmp = env || st.zones.some((z) => z.conv && z.r1 > 0.995 && z.fmax > 0.3) ? 0.14 + 0.5 * clamp(hps * 5, 0, 1) : 0.025; S.spot = env ? 1 : 0;
+    const hps = interp(st.x, st.hp, 0.96); S.granReal = 700 / ((st.Teff / 5772) * (st.R / Rsun) / (st.M / Msun)); S.gran = clamp(S.granReal, 4, 170); // granules per radius, scaled from the Sun's (about 1,000 km) with the surface pressure scale height; drawn no finer than 170, so the Sun's are about 4 times too large
+    S.granAmp = env || st.zones.some((z) => z.conv && z.r1 > 0.995 && z.fmax > 0.3) ? 0.14 + 0.5 * clamp(hps * 5, 0, 1) : 0.025; S.spot = env ? 1 : 0;
     view.phaseRate = [1, 0, 0]; view.tfac = 1; view.spinPeriod = isFinite(st.rot.period) ? clamp(8 + 9 * Math.log10(Math.max(st.rot.period, 0.2) / 0.3), 6, 40) : Infinity; view.pulsPeriod = st.puls ? (st.puls.kind === 'Mira type' ? 9 : 4) : 0;
     const g = (l, v) => '<div><span>' + l + '</span><b>' + v + '</b></div>', b = st.burn, src = [['hydrogen (pp chain)', b.pp], ['hydrogen (CNO cycle)', b.cno], ['helium', b.he]].filter((q) => q[1] > 0.005).map((q) => Math.round(q[1] * 100) + '% ' + q[0]).join(', ');
     $('stats').innerHTML = g('Mass', fmt(st.M / Msun) + ' Suns') + g('Radius', fmt(st.R / Rsun) + ' Suns') + g('Brightness', fmt(L) + ' Suns') + g('Surface temperature', fmt(st.Teff) + ' K (class ' + spType(st.Teff) + ')') +
