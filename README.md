@@ -217,6 +217,30 @@ whose radius does not join the envelope's; only its envelope and pulsation perio
 The presets are not fitted to these stars. Sirius and Vega come out too faint, and Achernar too
 small.
 
+## Rossby and inertial waves
+
+Slow waves restored by the Coriolis force, with periods of months. The left panel draws one on the
+star and the right panel charts frequency against order m, in the frame turning with the equator.
+
+| Family | Frequency | Pattern on the star |
+|---|---|---|
+| Equatorial Rossby, m = 3 to 15 | computed: −2Ω/(m+1) with the flow model's equatorial rotation | sectoral (degree = order), exact for a uniformly rotating thin shell |
+| High-latitude, m = 1 to 3 | the Sun's measured values (−86.3, −151.1, −224.7 nHz in the Carrington frame), scaled with rotation | drawn spiral around each pole |
+| Critical-latitude, m = 1, 2 | the Sun's measured values (−37, −61 nHz), scaled with rotation | drawn at the model's own critical latitude |
+| High-frequency retrograde, m = 8 to 14 | three times the Rossby formula, a rough figure | degree m + 1, opposite in the two hemispheres, drawn |
+| Thermal Rossby (prograde columns) | none | drawn; drift on screen is illustrative |
+
+Measured values: Löptien et al. 2018 (equatorial modes m = 4 to 15, frame at 453.1 nHz; white
+dots in the chart for the Sun presets) and Gizon et al. 2021, table A.1 (high-latitude and
+critical-latitude modes, flow speeds). The high-frequency retrograde family is from Hanson et
+al. 2022 as described in Hanson et al. 2025 (arXiv:2503.14995). The Sun preset's flow model
+turns at about 441 nHz at the equator against the real 453.1, and its formula frequencies differ
+from the 12 measured ones by 10 nHz on average. Only the equatorial family is computed. The
+others need an eigenvalue solver for a differentially rotating convection zone; no radial
+motion, depth dependence, damping or solar-cycle change is modelled. White rings mark the
+critical latitudes, where the surface turns as fast as the pattern drifts; the flow model's
+surface rotation falls off less toward the poles than the Sun's, so low orders have none.
+
 ## Limits
 
 - Time evolution on the main sequence only; no mass transfer, no thermal pulses, no helium flash.

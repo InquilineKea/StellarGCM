@@ -6,7 +6,7 @@
   const FS = `precision highp float;
 varying vec2 v;
 uniform mat3 uCam; uniform float uDist, uAspect, uTime, uW, uPuls, uGran, uGranAmp, uCut, uWindAmp, uWindSpeed, uSpot, uBright, uPx;
-uniform vec3 uPhase, uWindCol; uniform sampler2D uTex, uSurf, uModeT;
+uniform vec3 uPhase, uWindCol; uniform vec4 uRos; uniform sampler2D uTex, uSurf, uModeT;
 uniform vec4 uMode; // oscillation pattern on the surface: degree l, order m, amplitude, phase
 uniform vec4 uSp[14], uFl[7], uLp[60], uLc[10]; // spots (direction, angular radius), flares (direction, brightness), loop points, loop colour and width
 float hash(vec3 p){ p = fract(p * 0.3183099 + .1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -22,6 +22,13 @@ float plm(float ct){ float st = sqrt(max(1. - ct * ct, 0.)); int l = int(uMode.x
   if (l == 0) return 1.; if (l == 1) return m == 0 ? ct : st; if (l == 2) return m == 0 ? (3. * ct * ct - 1.) * .5 : m == 1 ? 2. * ct * st : st * st;
   return m == 0 ? (5. * ct * ct * ct - 3. * ct) * .5 : m == 1 ? .65 * st * (5. * ct * ct - 1.) : m == 2 ? 2.6 * ct * st * st : st * st * st; }
 float modeAt(vec3 p){ if (uMode.z <= 0.) return 0.; float r = max(length(p), 1e-6); return plm(p.y / r) * cos(uMode.y * (atan(p.z, p.x) - uPhase.x) - uMode.w); } // pattern turning with the star
+// Rossby and inertial waves: drawn patterns of swirl (x: family, y: order m, z: sine of the critical latitude, w: phase). Not a solved flow.
+float rosAt(vec3 p){ if (uRos.x < .5) return 0.; float r = max(length(p), 1e-6), ct = p.y / r, st = sqrt(max(1. - ct * ct, 0.)), m = uRos.y, a = m * (atan(p.z, p.x) - uPhase.x) - uRos.w, ac = abs(ct);
+  if (uRos.x < 1.5) return pow(st, m) * cos(a); // sectoral: swirl strongest at the equator
+  if (uRos.x < 2.5) return smoothstep(.62, .9, ac) * cos(a + 7. * (1. - ac)); // high latitude: a spiral around each pole
+  if (uRos.x < 3.5) { float d = (ac - uRos.z) / .13; return exp(-d * d) * cos(a + 5. * (ac - uRos.z)); } // held at the critical latitude
+  if (uRos.x < 4.5) return ct * pow(st, m) * sqrt(m + 1.) * pow((m + 1.) / m, .5 * m) * cos(a); // opposite signs in the two hemispheres
+  return exp(-ct * ct / .2) * cos(a - 3.5 * ct * ct); } // columns bent like bananas across the equator
 float rSurf(vec3 p){ float s = length(p.xz) / max(length(p), 1e-6); return roche(s) / rEq() * uPuls * (1. + .045 * uMode.z * modeAt(p)); }
 float sdf(vec3 p){ return length(p) - rSurf(p); }
 vec3 normalAt(vec3 p){ vec2 e = vec2(.002, 0.); return normalize(vec3(sdf(p + e.xyy) - sdf(p - e.xyy), sdf(p + e.yxy) - sdf(p - e.yxy), sdf(p + e.yyx) - sdf(p - e.yyx))); }
@@ -56,7 +63,9 @@ vec3 surface(vec3 p, vec3 d){
   vec3 limb = (.38 + .62 * pow(mu, .8)) * mix(vec3(1.), vec3(1., mix(.80, 1., mu), mix(.58, 1., mu)), .3 + .7 * warm); // darker and redder toward the edge
   vec3 base = pow(max(mix(vec3(lum), sf.rgb, mix(1.15, 3.6, warm)), 0.), vec3(mix(1., 1.6, warm))) * mix(1., .88, warm) * (1. + osc * vec3(1.2, .2, -1.));
   // display choice: the colour of cool stars is deepened, since a 5,800 K surface is nearly white to the eye
-  vec3 col = base * uBright * tex * mix(vec3(1.), vec3(.80, .52, .30), cool * min(uGranAmp * 4., 1.)) * limb;
+  vec3 col0 = base * uBright * tex * mix(vec3(1.), vec3(.80, .52, .30), cool * min(uGranAmp * 4., 1.)) * limb; vec3 col = col0;
+  if (uRos.x > .5) { float v = rosAt(p), sl = abs(p.y) / max(length(p), 1e-6); col = mix(col * .6, (v > 0. ? vec3(1., .5, .15) : vec3(.2, .65, 1.)) * (.45 + .55 * mu), clamp(abs(v) * 1.3, 0., .85));
+    if (uRos.z > 0. && uRos.z < 1.) col = mix(col, vec3(1.), .8 * smoothstep(.012, .004, abs(sl - uRos.z))); } // white rings: the critical latitudes
   col = mix(col, col * vec3(.50, .36, .26), pen); col = mix(col, col * vec3(.09, .06, .05), umb);
   return col * (1. + max(fac, 0.) * .9) + flc;
 }
@@ -109,12 +118,12 @@ void main(){
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr)); gl.useProgram(pr);
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const U = {}; for (const n of ['uCam', 'uDist', 'uAspect', 'uTime', 'uW', 'uPuls', 'uGran', 'uGranAmp', 'uCut', 'uWindAmp', 'uWindSpeed', 'uSpot', 'uBright', 'uPx', 'uPhase', 'uWindCol', 'uTex', 'uSurf', 'uSp', 'uFl', 'uLp', 'uLc', 'uMode', 'uModeT']) U[n] = gl.getUniformLocation(pr, n);
+    const U = {}; for (const n of ['uCam', 'uDist', 'uAspect', 'uTime', 'uW', 'uPuls', 'uGran', 'uGranAmp', 'uCut', 'uWindAmp', 'uWindSpeed', 'uSpot', 'uBright', 'uPx', 'uPhase', 'uWindCol', 'uTex', 'uSurf', 'uSp', 'uFl', 'uLp', 'uLc', 'uMode', 'uModeT', 'uRos']) U[n] = gl.getUniformLocation(pr, n);
     const tex = (unit) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); return t; };
     const tInt = tex(0), tSurf = tex(1), tMode = tex(2); gl.uniform1i(U.uTex, 0); gl.uniform1i(U.uSurf, 1); gl.uniform1i(U.uModeT, 2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 255]));
     function setMode(data, w) { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, tMode); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, data); }
-    const S = { yaw: 0.75, pitch: 0.42, dist: 3.4, w: 0, puls: 1, gran: 30, granAmp: 0.2, cut: 1, windAmp: 0, windSpeed: 1, windCol: [1, 1, 1], spot: 1, bright: 1, phase: [0, 0, 0], time: 0, sp: new Float32Array(56), fl: new Float32Array(28), lp: new Float32Array(240), lc: new Float32Array(40), mode: [0, 0, 0, 0] };
+    const S = { yaw: 0.75, pitch: 0.42, dist: 3.4, w: 0, puls: 1, gran: 30, granAmp: 0.2, cut: 1, windAmp: 0, windSpeed: 1, windCol: [1, 1, 1], spot: 1, bright: 1, phase: [0, 0, 0], time: 0, sp: new Float32Array(56), fl: new Float32Array(28), lp: new Float32Array(240), lc: new Float32Array(40), mode: [0, 0, 0, 0], ros: [0, 0, 0, 0] };
     function setInterior(data, w, h) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tInt); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data); }
     function setSurface(data, w) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tSurf); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, data); }
     function draw() {
@@ -124,7 +133,7 @@ void main(){
       // camera basis (columns: right, up, back), orbiting the star about its rotation axis (y)
       gl.uniformMatrix3fv(U.uCam, false, new Float32Array([cy, 0, -sy, -sy * sp, cp, -cy * sp, sy * cp, sp, cy * cp]));
       gl.uniform1f(U.uDist, S.dist); gl.uniform1f(U.uAspect, w / h); gl.uniform1f(U.uTime, S.time); gl.uniform1f(U.uW, S.w); gl.uniform1f(U.uPuls, S.puls); gl.uniform1f(U.uGran, S.gran); gl.uniform1f(U.uGranAmp, S.granAmp);
-      gl.uniform1f(U.uCut, S.cut); gl.uniform1f(U.uWindAmp, S.windAmp); gl.uniform1f(U.uWindSpeed, S.windSpeed); gl.uniform1f(U.uSpot, S.spot); gl.uniform1f(U.uBright, S.bright); gl.uniform1f(U.uPx, h / (0.84 * S.dist)); gl.uniform3fv(U.uPhase, S.phase); gl.uniform3fv(U.uWindCol, S.windCol); gl.uniform4fv(U.uMode, S.mode); gl.uniform4fv(U.uSp, S.sp); gl.uniform4fv(U.uFl, S.fl); gl.uniform4fv(U.uLp, S.lp); gl.uniform4fv(U.uLc, S.lc);
+      gl.uniform1f(U.uCut, S.cut); gl.uniform1f(U.uWindAmp, S.windAmp); gl.uniform1f(U.uWindSpeed, S.windSpeed); gl.uniform1f(U.uSpot, S.spot); gl.uniform1f(U.uBright, S.bright); gl.uniform1f(U.uPx, h / (0.84 * S.dist)); gl.uniform3fv(U.uPhase, S.phase); gl.uniform3fv(U.uWindCol, S.windCol); gl.uniform4fv(U.uMode, S.mode); gl.uniform4fv(U.uRos, S.ros); gl.uniform4fv(U.uSp, S.sp); gl.uniform4fv(U.uFl, S.fl); gl.uniform4fv(U.uLp, S.lp); gl.uniform4fv(U.uLc, S.lc);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     let drag = null;

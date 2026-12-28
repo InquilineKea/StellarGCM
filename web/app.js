@@ -330,6 +330,38 @@
     pickMode();
   }
   function pickMode() { const se = cur.seis, l = +$('mdeg').value, q = se && se.modes.filter((v) => v.l === l)[+$('mn').value]; if (!q || $('mdeg').value === '') return; view.modeSel = [l, l ? +$('mm').value : 0, q]; view.modeFn = null; modeReq = ++reqId; seisW.postMessage({ cmd: 'mode', id: modeReq, star: seisId, l, nu: q.nu , env: q.env || 0 }); drawMode(); }
+  // ---- Rossby and inertial waves: slow waves restored by the Coriolis force. Frequencies in the frame turning with the equator. -------
+  // Measured on the Sun: Loeptien et al. 2018 (equatorial, frame at 453.1 nHz) and Gizon et al. 2021, table A.1 (Carrington frame, 456.0 nHz; flow speeds).
+  const ROS = { eq: { 4: -194, 5: -157, 6: -129, 7: -112, 8: -90, 9: -86, 10: -75, 11: -75, 12: -59, 13: -40, 14: -56, 15: -47 }, eqRef: 453.1, eqV: { 3: 1.5, 4: 1.6, 5: 1.0, 6: 1.3, 7: 1.5, 8: 2.0, 9: 1.1, 10: 1.4 },
+    hl: { 1: [-86.3, 9.8], 2: [-151.1, 3.4], 3: [-224.7, 1.8] }, cl: { 1: [-37, 1.3], 2: [-61, 1.1] }, carr: 456.0 };
+  const ROSM = { 1: [3, 15], 2: [1, 3], 3: [1, 2], 4: [8, 14], 5: [4, 12] }, isSun = () => cur.key === 'sun' || cur.key === 'sunevo';
+  function rosEq() { const st = cur.star; return st && isFinite(st.rot.period) ? 1e9 / (st.rot.period * 86400) * (snap ? view.phaseRate[0] : 1) : NaN; } // equator's rotation rate, nHz
+  function rosFreq(k, m) { // frequency over the equator's rotation rate; null where nothing here gives one
+    if (k === 1) return -2 / (m + 1); if (k === 2) return ROS.hl[m][0] / ROS.carr; if (k === 3) return ROS.cl[m][0] / ROS.carr; if (k === 4) return -6 / (m + 1); return null; }
+  function rosCrit(k, m) { const f = rosFreq(k, m), [c0, c2, c4] = view.phaseRate; if (f === null || !snap) return 0; const want = f / m * c0; // where the surface turns as fast as the pattern drifts
+    for (let i = 1; i <= 900; i++) { const s2 = (i / 900) ** 2; if (c2 * s2 + c4 * s2 * s2 <= want) return i / 900; } return 0; }
+  function rosMenus(changed) {
+    const k = +$('rkind').value, rm = $('rm'); $('rml').hidden = $('rhint').hidden = !k; if (k && changed) { rm.innerHTML = ''; for (let m = ROSM[k][0]; m <= ROSM[k][1]; m++) rm.innerHTML += '<option>' + m + '</option>'; rm.value = k === 1 ? 5 : k === 4 ? 10 : k === 5 ? 8 : 1; }
+    view.ros = k ? [k, +rm.value] : null; view.rphase = 0; drawRos(); }
+  function drawRos() {
+    const cv = $('cros'), st = cur.star; if (!cv || !st || !view) return; const Oe = rosEq(), nt = $('rosnote');
+    if (!isFinite(Oe)) { plot(cv, { series: [], x0: 0, x1: 16, y0: -1, y1: 0, xlabel: 'the star does not rotate' }); nt.textContent = 'These waves exist only on a rotating star.'; return; }
+    const xs = [], ys = [], hx = [], hy = []; for (let m = 1; m <= 16; m += 0.25) { xs.push(m); ys.push(-2 * Oe / (m + 1)); } for (let m = 8; m <= 14; m++) { hx.push(m); hy.push(-6 * Oe / (m + 1)); }
+    const ser = [{ x: xs, y: ys, color: '#ffd27a', label: 'equatorial' }, { x: hx, y: hy, color: '#c58af9', dash: [4, 3], label: 'fast retrograde' }];
+    ser.push({ x: [1, 2, 3], y: [1, 2, 3].map((m) => ROS.hl[m][0] / ROS.carr * Oe), color: '#7fd4ff', dots: 2.5, label: 'high-lat.' }); ser.push({ x: [1, 2], y: [1, 2].map((m) => ROS.cl[m][0] / ROS.carr * Oe), color: '#8be28b', dots: 2.5, label: 'critical-lat.' });
+    if (isSun()) { const k = Object.keys(ROS.eq); ser.push({ x: k.map(Number), y: k.map((m) => ROS.eq[m]), color: '#ffffff', dots: 1.8, label: 'measured' }); }
+    const sel = view.ros, f = sel && rosFreq(sel[0], sel[1]); if (sel && f !== null) ser.push({ x: [sel[1]], y: [f * Oe], color: '#ff6b6b', dots: 4.5 });
+    plot(cv, { series: ser, x0: 0, x1: 16.5, y0: -0.78 * Oe, y1: 0.04 * Oe, xlabel: 'order m (waves around the star)', ylabel: 'nHz, against the rotation', legend: true });
+    let t = 'Equator turns at ' + fmt(Oe, 4) + ' nHz' + (snap ? ' (flow model)' : '') + (isSun() ? '; the Sun\'s is 453.1' : '') + '. Frequencies are in the frame turning with the equator; negative means the pattern drifts against the rotation. ';
+    if (isSun()) { let n = 0, q = 0; for (const m in ROS.eq) { const d = -2 * Oe / (+m + 1) - ROS.eq[m]; q += d * d; n++; } t += 'The formula with this model\'s rotation differs from the 12 measured equatorial modes by ' + fmt(Math.sqrt(q / n), 2) + ' nHz on average (their error bars are 3 to 10 nHz). '; }
+    if (sel) { const [k, m] = sel, name = ['', 'Equatorial Rossby wave', 'High-latitude wave', 'Critical-latitude wave', 'High-frequency retrograde wave', 'Thermal Rossby wave'][k], cr = rosCrit(k, m), v = k === 1 ? ROS.eqV[m] : k === 2 ? ROS.hl[m][1] : k === 3 ? ROS.cl[m][1] : 0;
+      t += name + ', m = ' + m + ': ' + (f === null ? 'runs with the rotation; no frequency is computed here, and the drift shown is only illustrative. ' : fmt(f * Oe, 3) + ' nHz, one cycle every ' + fmt(1e9 / Math.abs(f * Oe) / 86400, 3) + ' days; the pattern slips once around the star in ' + fmt(m * 1e9 / Math.abs(f * Oe) / 86400, 3) + ' days. ');
+      if (cr > 0 && cr < 1) t += 'Critical latitude (where the surface turns as fast as the pattern drifts) in this model: ' + fmt(Math.asin(cr) * 180 / Math.PI, 2) + '°. '; else if (f !== null) t += 'This model\'s surface rotation never falls far enough toward the poles to give this wave a critical latitude. '; if (v) t += 'Flow speed measured on the Sun: about ' + v + ' m/s. ';
+      t += k === 1 ? 'Frequency from the textbook formula and this model\'s rotation; pattern is the sectoral one (degree equal to order). ' : k === 2 ? 'Frequency is the one measured on the Sun (Gizon et al. 2021), scaled with the rotation rate; the spiral is drawn, not solved. ' : k === 3 ? 'Frequency is the one measured on the Sun (Gizon et al. 2021), scaled with the rotation rate; the pattern is drawn at this model\'s critical latitude, not solved. '
+        : k === 4 ? 'Seen on the Sun for m above 7, at roughly three times the Rossby frequency (Hanson et al. 2022); the factor 3 is that rough figure, and the pattern (degree m + 1, opposite in the two hemispheres) is drawn, not solved. ' : 'Predicted by models of rotating convection; drawn only. '; }
+    else t += 'Pick a wave in the left panel to see it on the star. ';
+    t += 'Chart: the line is −2Ω/(m+1) for equatorial Rossby waves; dashed is three times that' + (isSun() ? '; white dots are the Sun\'s measured equatorial modes (Löptien et al. 2018)' : '') + '. ';
+    nt.textContent = t + 'Only the equatorial family is computed; the others need a solver for waves in a rotating convection zone, which this page does not have.'; }
   function drawMode() {
     const cv = $('cmode'), f = view && view.modeFn, sel = view && view.modeSel, st = cur.star; if (!cv) return;
     if (!f || !sel || !st) { plot(cv, { series: [], x0: 0, x1: 1, y0: -1, y1: 1, xlabel: sel ? 'computing the mode…' : 'no mode chosen' }); $('modenote').textContent = sel ? 'Computing the mode…' : 'Pick an oscillation in the left panel to see how it moves the star at each depth.'; return; }
@@ -416,7 +448,7 @@
     for (const [k, n] of PRESETS) { const o = document.createElement('option'); o.value = k; o.textContent = n; $('preset').appendChild(o); } for (const [k, n] of FIELDS) { const o = document.createElement('option'); o.value = k; o.textContent = n; $('field').appendChild(o); } for (const [k, n] of PROFS) { const o = document.createElement('option'); o.value = k; o.textContent = n; $('prof').appendChild(o); }
     for (const [k, label, lo, hi, log] of SL) sEl[k] = mkSlider($('sliders'), k, label, lo, hi, log, { change: (v) => onStruct(k, v) });
     for (const [k, label, lo, hi, v0] of FSL) { const s = mkSlider($('fsliders'), k, label, lo, hi, k === 'speed', { input: (v) => { if (k === 'speed') flow.postMessage({ cmd: 'speed', speed: v }); else { fpar[k] = v; flow.postMessage({ cmd: 'params', params: fpar }); } } }); s.set(v0); fEl[k] = s; } flow.postMessage({ cmd: 'speed', speed: 0.04 });
-    $('fitgo').onclick = fitStar; $('evstop').onclick = () => { evoStop = true; }; $('evbirth').onclick = () => evolveStar('birth'); $('evon').onclick = () => evolveStar('on'); $('evend').onclick = () => evolveStar('end'); $('mdeg').onchange = () => modeMenus(true); $('mn').onchange = $('mm').onchange = pickMode; $('preset').onchange = () => pick($('preset').value); $('field').onchange = () => { dirtyTex = true; legend(); }; $('stretch').onchange = () => { dirtyTex = true; }; $('cut').onchange = () => { view.S.cut = $('cut').checked ? 1 : 0; };
+    $('fitgo').onclick = fitStar; $('evstop').onclick = () => { evoStop = true; }; $('evbirth').onclick = () => evolveStar('birth'); $('evon').onclick = () => evolveStar('on'); $('evend').onclick = () => evolveStar('end'); $('mdeg').onchange = () => modeMenus(true); $('rkind').onchange = () => rosMenus(true); $('rm').onchange = () => rosMenus(false); $('mn').onchange = $('mm').onchange = pickMode; $('preset').onchange = () => pick($('preset').value); $('field').onchange = () => { dirtyTex = true; legend(); }; $('stretch').onchange = () => { dirtyTex = true; }; $('cut').onchange = () => { view.S.cut = $('cut').checked ? 1 : 0; };
     $('prof').onchange = $('xaxis').onchange = () => { dirtyCharts = true; }; $('tsel').onchange = () => { slope.reset(); dirtyCharts = true; }; $('pause').onclick = () => { running = !running; $('pause').textContent = running ? 'Pause' : 'Run'; flow.postMessage({ cmd: 'run', run: running }); }; $('seed').onclick = () => flow.postMessage({ cmd: 'seed', amp: 0.5 });
     const q = new URLSearchParams(location.search), first = self.PRESET_DATA[q.get('star')] ? q.get('star') : 'sun'; $('preset').value = first; if (q.get('field')) $('field').value = q.get('field'); if (q.get('stretch')) $('stretch').checked = true;
     const shared = readLink(); $('share').onclick = share;
@@ -433,8 +465,9 @@
         if (Math.abs(tf - view.tfac) > 0.003) { view.tfac = tf; dirtyTex = true; }
         if (dirtyTex && now - lastTex > (st.puls ? 60 : 150)) { buildTextures(); dirtyTex = false; lastTex = now; }
         if (view.modeSel && view.modeFn) { if (anim) view.mphase = ((view.mphase || 0) + dt * 2 * Math.PI / 3) % (2 * Math.PI); S.mode = [view.modeSel[0], view.modeSel[1], 1, view.mphase || 0]; } else S.mode = [0, 0, 0, 0];
+        if (view.ros) { const [k, m] = view.ros, f = rosFreq(k, m); if (anim && isFinite(view.spinPeriod)) view.rphase = ((view.rphase || 0) + 2 * Math.PI / view.spinPeriod * dt * (f === null ? 0.04 * m : f)) % (2 * Math.PI * 1000); S.ros = [k, m, rosCrit(k, m), view.rphase || 0]; } else S.ros = [0, 0, 0, 0];
         activity(dt, anim); view.draw();
-        if (dirtyCharts && now - lastChart > 300) { lastChart = now; dirtyCharts = false; drawProfile(); drawFlowCharts(); drawSplit(); drawShear(); drawMode(); slope.draw($('cslope')); bfly.draw($('cbfly')); drawSpots(); drawLight(); drawHR(); }
+        if (dirtyCharts && now - lastChart > 300) { lastChart = now; dirtyCharts = false; drawProfile(); drawFlowCharts(); drawSplit(); drawShear(); drawMode(); drawRos(); slope.draw($('cslope')); bfly.draw($('cbfly')); drawSpots(); drawLight(); drawHR(); }
         const td = st.conv_.tdiff; $('overlay').innerHTML = (isFinite(st.rot.period) ? 'One turn shown every ' + view.spinPeriod.toFixed(0) + ' s (real: ' + fmt(st.rot.period) + ' days). ' : '') + (st.puls ? 'One pulsation every ' + view.pulsPeriod + ' s (real: ' + fmt(st.puls.period) + ' days). ' : '') +
           (snap ? '<br>' + (snap.warm ? 'Spinning up the flow model at full speed. ' : '') + 'Flow model time: ' + snap.time.toFixed(3) + ' diffusion times' + (isFinite(td) ? ' (one is roughly ' + fmt(td, 2) + ' years)' : '') + '; strongest field ' + fmt(snap.diag.bmax, 2) + ' × the field in balance with convection.' : '');
       }

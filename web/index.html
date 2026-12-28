@@ -32,6 +32,9 @@
   <label id="mnl" hidden>Which mode of that degree<select id="mn"></select></label>
   <label id="mml" hidden>Order (direction around the axis)<select id="mm"></select></label>
   <p class="hint" id="mhint" hidden>Colours on the surface and the cut faces show where the gas moves out (warm) and in (cool); the bulging is exaggerated.</p>
+  <label>Rossby or inertial wave shown on the star<select id="rkind"><option value="0">none</option><option value="1">Equatorial Rossby wave</option><option value="2">High-latitude wave (polar spiral)</option><option value="3">Critical-latitude wave</option><option value="4">High-frequency retrograde wave</option><option value="5">Thermal Rossby wave (prograde columns)</option></select></label>
+  <label id="rml" hidden>Order m (waves around the star)<select id="rm"></select></label>
+  <p class="hint" id="rhint" hidden>Warm and cool patches swirl in opposite senses. The pattern drifts against the surface at its true rate relative to the spin shown; white rings mark the critical latitudes. Real speeds are a few m/s, far too small to see.</p>
   <div id="legend"></div>
   <p class="hint">Drag to turn the star, scroll to zoom.</p>
 </section>
@@ -56,6 +59,7 @@
   <h2>Fit a star to measured oscillations</h2>
   <div class="row fitrow"><label>Large separation (µHz)<input id="fdnu" type="number" value="135.1" step="any"></label><label>Frequency of maximum power (µHz)<input id="fnumax" type="number" value="3090" step="any"></label><label>Surface temperature (K)<input id="fteff" type="number" value="5772" step="any"></label></div>
   <div class="row"><button id="fitgo">Fit mass and age</button></div><p class="note" id="fitnote">Mass and radius come from the scaling relations; then the core hydrogen left is changed until the model has that radius. The other sliders stay as they are.</p>
+  <h2>Rossby and inertial waves</h2><canvas id="cros" class="chart"></canvas><p class="note" id="rosnote"></p>
   <h2>Chosen mode through the star</h2><canvas id="cmode" class="chart"></canvas><p class="note" id="modenote">Pick an oscillation in the left panel to see how it moves the star at each depth.</p>
   <h2>Échelle diagram</h2><canvas id="cech" class="chart tall"></canvas>
   <h2>Simulated power spectrum</h2><canvas id="cspec" class="chart"></canvas>
