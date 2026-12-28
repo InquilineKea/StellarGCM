@@ -184,3 +184,33 @@ MNRAS 396, L100 (2009); sound speed of Model S from J. Christensen-Dalsgaard et 
 
 The original tables are not in this repository; `tools/data/README.md` says where to get them.
 Neither source states a licence. Cite both papers if you use the table.
+
+## Synthetic stellar observatory
+
+Open [the observatory](https://inquilinekea.github.io/StellarGCM/web/observatory.html?star=achernar) to
+see why a rapidly rotating star's apparent luminosity, projected disk, continuum and velocity
+distribution change with inclination. The interior panel also has an **Observe solved model** link:
+its current converged model (including slider changes) is passed through same-tab session storage,
+not uploaded anywhere. The standalone observatory can load any of the fourteen original presets.
+
+- Numerically integrates the same model's Roche equipotential and gravity-darkened latitude
+  temperatures over 72×144 cells, including normal vectors, projected area, visible area,
+  Planck continuum, and a user-controlled grey limb law normalized by 1 − u/3.
+- View local temperature, bolometric brightness or projected rigid-rotation velocity on the resolved
+  disk; click a cell for local values. View 19-angle luminosity and projected-area curves.
+- Compare spectra for pole-on, equator-on, and arbitrary inclination; distance changes the measured
+  flux by inverse square, not the intrinsic or isotropic-equivalent luminosity.
+- Rotational broadening kernel is the continuum-weighted line-of-sight velocity distribution
+  at 550 nm, normalized to unit area, not a computed absorption spectrum.
+- Audit angularly averaged luminosity closure, integrated continuum bands, projected area and
+  line-kernel normalization. Export current and comparison spectra and velocity kernel as CSV.
+
+At grey limb coefficient 0.45 the preset's predicted pole/equator isotropic-equivalent bolometric
+luminosity ratios are 1.0003 (Sun), 1.714 (Altair), 1.319 (Vega) and 2.013 (Achernar).
+These are modeled directional ratios, not interferometric measurements. This observatory is
+blackbody-only: no atmosphere transfer, wind absorption, line profiles, extinction or resolved
+differential rotation. Its Roche geometry, gravity-darkening relation and original 1-D
+structure approximation remain limited, especially for the Wolf-Rayet optically thick wind.
+
+Independent numerical checks (all 14 presets plus analytic spherical/blackbody limit):
+`node tools/test_observatory.js`.

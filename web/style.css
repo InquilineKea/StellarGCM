@@ -27,3 +27,5 @@ table { width: 100%; border-collapse: collapse; } td, th { padding: 2px 4px; tex
 @media (max-width: 1000px) { main { grid-template-columns: 1fr; height: auto; } #mid { height: 70vh; } #left, #right { border: 0; } }
 
 .fitrow { flex-wrap: wrap; gap: 6px; } .fitrow label { flex: 1 1 110px; font-size: 11px; color: #8f9bb3; display: flex; flex-direction: column; gap: 2px; } .fitrow input { width: 100%; background: #0f121a; color: #d8dce6; border: 1px solid #2a3145; border-radius: 4px; padding: 3px 5px; box-sizing: border-box; }
+
+@media(max-width:650px){header{height:auto;flex-wrap:wrap;gap:6px 12px;align-items:center}header .grow{display:none}#status{order:3;width:100%}#mid{height:60vh}}
