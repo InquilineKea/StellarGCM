@@ -203,9 +203,19 @@ small.
 - The flow model is a mean-field model with tuned coefficients. Its rotation patterns and
   magnetic cycles are qualitative and have not been compared with helioseismology or published
   dynamo benchmarks. In fast rotators with thin surface convection zones it shows almost no field.
-- The Sun's magnetic cycle comes out near half a year in the model's rough time conversion (real:
-  22 years), several bands of opposite sign sit in one hemisphere at once, and spots appear up to
-  about 55° latitude (real: below about 35°).
+- Stars with a deep outer convection zone (the Sun, the dwarfs, subgiants and giants) run as a
+  flux-transport dynamo: the poloidal field is made near the surface from the toroidal field stored
+  at the base of the zone, the magnetic diffusivity in the bulk of the zone is 4% of the convective
+  value, and a one-cell flow carries the field, poleward at the top and toward the equator at the
+  base. The flow speed, the source strength and sign and the diffusivity ratio were chosen by hand
+  on the Sun preset so that it cycles. With them the Sun's flow is about 11 m/s at the surface and
+  1.6 m/s at the base, each hemisphere holds one polarity at a time, the field belts at the base sit
+  near 25° to 30° and drift toward the equator, 89% of spot pairs emerge below 35°
+  (`node tools/spotlat.js sun 3`), and the full magnetic cycle is about 18 years from the command
+  line (`node tools/cycle.js sun 6`) and about 15 in a shorter browser run (real: 22). A slower flow
+  lengthens the cycle, but at three quarters of the chosen speed the field stops reversing. A
+  high-latitude branch of field remains, the cycle length has not been checked on any other star,
+  and the rotation equation still uses the older, gentler flow.
 - Spots, loops, prominences, flares and reconnection are rules with chosen rates. Spot and loop
   sizes are drawn several times too large, and spots live seconds on screen while the flow model
   runs through a cycle in under a minute. There is no resolved 3D MHD.

@@ -26,7 +26,8 @@
     const N = NR * NT, Om = new Float64Array(N).fill(1), B = new Float64Array(N), A = new Float64Array(N), dOm = new Float64Array(N), dB = new Float64Array(N), dA = new Float64Array(N), BR = new Float64Array(N), BT = new Float64Array(N);
     const ur = new Float64Array(N), ut = new Float64Array(N), psi = new Float64Array((NR + 1) * (NT + 1));
     // ---- radial profiles ---------------------------------------------------------------------------------------------
-    const P = { fossil: 1, alpha: 1, flow: 1, lambda: 1, shear: 1, maxwell: 1 }; Object.assign(P, opt.params || {});
+    const P = { fossil: 1, alpha: 1, flow: 1, lambda: 1, shear: 1, maxwell: 1, bl: 1, blEta: 0.04, blFlow: 20, blS: -150, blPow: 0, blLat: 0, blCO: 1 }; Object.assign(P, opt.params || {});
+    const etaM = new Float64Array(NR), etaMF = new Float64Array(NR + 1), blsrc = new Float64Array(NR), blat = new Float64Array(NT); let FT = null, uOm = 1; // FT: the deep outer convection zone that runs as a flux-transport dynamo
     const conv = new Float64Array(NR), eta = new Float64Array(NR), etaF = new Float64Array(NR + 1), rho = new Float64Array(NR), rhoF = new Float64Array(NR + 1), alp = new Float64Array(NR), zone = new Int32Array(NR), rad = new Float64Array(NR), lamV = new Float64Array(NR), lamH = new Float64Array(NR);
     const ETA_RAD = 0.02; // floor of the diffusivity in radiative zones, relative to the convective value (far larger than in a real star; needed for a stable grid)
     function convAt(r) { // 1 inside convective zones, decaying over the overshoot depth outside them
@@ -34,6 +35,14 @@
     }
     const rhoTop = star.rho(0.97);
     function setup() {
+      // Flux-transport (Babcock-Leighton) regime, for a deep convective envelope that reaches the surface: the poloidal field is made near the
+      // surface from the toroidal field stored at the base (the decay of tilted spot pairs), the magnetic diffusivity is low in the bulk of
+      // the zone, and a faster one-cell flow carries the field: poleward at the top, toward the equator at the base. That return flow, not
+      // a dynamo wave, moves the field belts toward the equator and sets the cycle length.
+      FT = null; if (P.bl > 0) for (const z of star.zones) if (z.conv && z.r1 > 0.97 && z.r1 - Math.max(z.r0, rin) > 0.12 && z.r0 > rin + 0.02) FT = z;
+      if (FT) { let b = 0; for (let i = 0; i < NR; i++) if (Math.abs(rc[i] - FT.r0) < Math.abs(rc[b] - FT.r0)) b = i; FT.i0 = Math.max(1, b - 1); FT.i1 = Math.min(NR - 1, b + 2); }
+      const ftEta = (r) => FT && r > FT.r0 - 0.05 ? P.blEta + (1 - P.blEta) * 0.5 * (1 + Math.tanh((r - 0.955) / 0.015)) : 1;
+      for (let j = 0; j < NT; j++) blat[j] = sn[j] * cs[j] * (P.blLat > 0 ? 1 / (1 + Math.exp((Math.abs(90 - th[j] * 180 / Math.PI) - P.blLat) / 5)) : 1);
       let vmax = 1e-30; for (let i = 0; i < NR; i++) vmax = Math.max(vmax, star.vconv(rc[i]) * star.hp(rc[i]));
       const prof = (r) => { const c = convAt(r), nu = Math.min(1, Math.pow(Math.max(star.vconv(r) * star.hp(r) / vmax, 0), 0.5) + 0.15); return ETA_RAD + (1 - ETA_RAD) * c * nu; };
       for (let i = 0; i < NR; i++) {
@@ -43,14 +52,14 @@
         lamH[i] = P.lambda * 0.7 * conv[i] * c2 / (1 + c2); lamV[i] = -P.lambda * conv[i] * (0.9 / Math.sqrt(1 + c2) + 0.1);
         let a = 0; for (const z of star.zones) if (z.conv) { const inner = z.r0 > rin + 1e-6, x = inner ? (r - z.r0) / Math.max(z.r1 - z.r0, 1e-6) : (z.r1 - r) / Math.max(z.r1 - z.r0, 1e-6); // near the boundary with the radiative zone
           if (x > -0.25 && x < 1) a = Math.max(a, Math.exp(-Math.pow((x - 0.08) / 0.16, 2))); }
-        alp[i] = -120 * P.alpha * a; // negative in the north near the interface, so that the dynamo wave moves toward the equator where Omega rises outward
+        alp[i] = -120 * P.alpha * a * (FT && r > FT.r0 - 0.1 ? 0 : 1); blsrc[i] = FT ? P.blS * P.alpha * 0.5 * (1 + Math.tanh((r - 0.95) / 0.012)) : 0; etaM[i] = Math.max(ETA_RAD, eta[i] * ftEta(r)); // negative in the north near the interface, so that the dynamo wave moves toward the equator where Omega rises outward
       }
-      for (let i = 0; i <= NR; i++) { etaF[i] = prof(re[i]); rhoF[i] = Math.max(star.rho(re[i]), rhoTop); }
+      for (let i = 0; i <= NR; i++) { etaMF[i] = Math.max(ETA_RAD, prof(re[i]) * ftEta(re[i])); etaF[i] = prof(re[i]); rhoF[i] = Math.max(star.rho(re[i]), rhoTop); }
       // meridional flow: one cell per hemisphere in each convective zone, poleward at the top
       psi.fill(0);
       for (const z of star.zones) if (z.conv && z.r1 - z.r0 > 0.03) {
-        const a0 = Math.max(z.r0, rin), co = star.coriolis, amp = P.flow * star.Rm * co / (1 + co * co) * 2;
-        for (let i = 0; i <= NR; i++) { const x = (re[i] - a0) / (z.r1 - a0); if (x <= 0 || x >= 1) continue; const f = Math.sin(Math.PI * x), rf = Math.sqrt(rhoF[i] / rhoTop);
+        const ft = z === FT, a0 = Math.max(z.r0, rin) - (ft ? 0.02 : 0), co = star.coriolis, amp0 = star.Rm * co / (1 + co * co) * 2, amp = P.flow * (ft ? P.blFlow : amp0); if (ft) uOm = amp0 / P.blFlow; // the fast flow carries the field; the rotation feels the gentle one
+        for (let i = 0; i <= NR; i++) { const x = (re[i] - a0) / (z.r1 - a0); if (x <= 0 || x >= 1) continue; const f = Math.sin(Math.PI * x), rf = Math.pow(rhoF[i] / rhoTop, ft ? P.blPow : 0.5);
           for (let j = 0; j <= NT; j++) { const t = j * dth; psi[i * (NT + 1) + j] += -amp * (z.r1 - a0) * f * f * rf * Math.sin(t) * Math.sin(t) * Math.cos(t) * re[i]; } }
       }
       for (let i = 0; i < NR; i++) for (let j = 0; j < NT; j++) { // rho u = curl(psi phi / (r sin))
@@ -61,7 +70,7 @@
     setup();
     let time = 0, dtMax = 0;
     // the factor 0.6 on the latitudinal spacing: the cells on the axis are the stiffest
-    function stable() { let d = 1e9, um = 1e-9; for (let i = 0; i < NR; i++) { const h = Math.min(dr[i], rc[i] * dth * 0.6); d = Math.min(d, h * h / (4.2 * Math.max(eta[i], etaF[i], etaF[i + 1]))); for (let j = 0; j < NT; j++) { const k = i * NT + j; um = Math.max(um, (Math.abs(ur[k]) + Math.abs(ut[k])) / h); } }
+    function stable() { let d = 1e9, um = 1e-9; for (let i = 0; i < NR; i++) { const h = Math.min(dr[i], rc[i] * dth * 0.6); d = Math.min(d, h * h / (4.2 * Math.max(eta[i], etaF[i], etaF[i + 1], etaM[i]))); for (let j = 0; j < NT; j++) { const k = i * NT + j; um = Math.max(um, (Math.abs(ur[k]) + Math.abs(ut[k])) / h); } }
       return Math.min(d, 0.4 / um, 0.3 / (star.COm * 0.05 + 1)); }
     dtMax = stable();
     const at = (F, i, j) => F[i * NT + j];
@@ -76,13 +85,13 @@
         const k = i * NT + j;
         if (i < NR - 1) { // radial face between i and i+1
           const r = re[i + 1], s = r * sn[j], nu = etaF[i + 1], rh = rhoF[i + 1], o0 = Om[k], o1 = Om[k + NT], om = 0.5 * (o0 + o1), q = 1 / (1 + 0.5 * (B[k] * B[k] + B[k + NT] * B[k + NT]));
-          const lv = 0.5 * (lamV[i] + lamV[i + 1]) * q, u = 0.5 * (ur[k] * rho[i] + ur[k + NT] * rho[i + 1]) / rhoTop * rhoTop;
+          const lv = 0.5 * (lamV[i] + lamV[i + 1]) * q, u = (FT ? uOm : 1) * 0.5 * (ur[k] * rho[i] + ur[k + NT] * rho[i + 1]) / rhoTop * rhoTop;
           const F = u * s * s * (u > 0 ? o0 : o1) - rh * nu * s * s * (o1 - o0) / (rc[i + 1] - rc[i]) + rh * nu * s * sn[j] * lv * om - MX * rh * s * 0.25 * (B[k] + B[k + NT]) * (BR[k] + BR[k + NT]), a = r * r * sn[j] * dth * F;
           dOm[k] -= a; dOm[k + NT] += a;
         }
         if (j < NT - 1) { // latitudinal face between j and j+1
           const sf = snf[j + 1], cf = csf[j + 1], s = rc[i] * sf, nu = eta[i], rh = rho[i], o0 = Om[k], o1 = Om[k + 1], om = 0.5 * (o0 + o1), q = 1 / (1 + 0.5 * (B[k] * B[k] + B[k + 1] * B[k + 1]));
-          const u = 0.5 * (ut[k] + ut[k + 1]) * rh, F = u * s * s * (u > 0 ? o0 : o1) - rh * nu * s * sf * (o1 - o0) / dth + rh * nu * s * lamH[i] * q * cf * sf * sf * om - MX * rh * s * 0.25 * (B[k] + B[k + 1]) * (BT[k] + BT[k + 1]), a = rc[i] * sf * dr[i] * F;
+          const u = (FT ? uOm : 1) * 0.5 * (ut[k] + ut[k + 1]) * rh, F = u * s * s * (u > 0 ? o0 : o1) - rh * nu * s * sf * (o1 - o0) / dth + rh * nu * s * lamH[i] * q * cf * sf * sf * om - MX * rh * s * 0.25 * (B[k] + B[k + 1]) * (BT[k] + BT[k + 1]), a = rc[i] * sf * dr[i] * F;
           dOm[k] -= a; dOm[k + 1] += a;
         }
       }
@@ -94,7 +103,7 @@
         for (let j = 0; j < NT; j++) { const k = i * NT + j, vol = vr * (csf[j] - csf[j + 1]), s = rc[i] * sn[j];
           let o = Om[k] + dt * dOm[k] / (rho[i] * s * s * vol); o += f * (mean - o); dOm[k] = o; } }
       // ---- induction -----------------------------------------------------------------------------------------------------------
-      const CO = star.COm * P.shear;
+      const CO = star.COm * P.shear * (FT ? P.blCO : 1); let btach = null; if (FT) { btach = new Float64Array(NT); for (let j = 0; j < NT; j++) { let b = 0; for (let i = FT.i0; i <= FT.i1; i++) b += B[i * NT + j]; b /= FT.i1 - FT.i0 + 1; btach[j] = b / (1 + b * b); } }
       for (let i = 0; i < NR; i++) {
         const r = rc[i], im = i > 0 ? i - 1 : i, ip = i < NR - 1 ? i + 1 : i, hm = i > 0 ? rc[i] - rc[i - 1] : dr[i], hp = i < NR - 1 ? rc[i + 1] - rc[i] : dr[i], r0 = re[i], r1 = re[i + 1];
         for (let j = 0; j < NT; j++) {
@@ -110,9 +119,9 @@
           const advA = u * (u > 0 ? (A[k] * r - Ab * (r - hm)) / hm : (At * (r + hp) - A[k] * r) / hp) / r + v * (v > 0 ? (A[k] * sn[j] - Al * snm[j]) : (Ar * snp[j] - A[k] * sn[j])) / (dth * r * sn[j]);
           const advB = ((i < NR - 1 ? re[i + 1] * 0.5 * (ur[k] + ur[k + NT]) * (ur[k] + ur[k + NT] > 0 ? B[k] : Bt) : 0) - (i > 0 ? re[i] * 0.5 * (ur[k] + ur[k - NT]) * (ur[k] + ur[k - NT] > 0 ? Bb : B[k]) : 0)) / (r * dr[i])
             + ((j < NT - 1 ? 0.5 * (ut[k] + ut[k + 1]) * (ut[k] + ut[k + 1] > 0 ? B[k] : Br) : 0) - (j > 0 ? 0.5 * (ut[k] + ut[k - 1]) * (ut[k] + ut[k - 1] > 0 ? Bl : B[k]) : 0)) / (r * dth);
-          const detadr = (etaF[i + 1] - etaF[i]) / dr[i], drB = (Bt * (r + hp) - Bb * (r - hm)) / (hp + hm) / r;
-          dA[k] = eta[i] * lap(A[k], Ab, At, Al, Ar) - advA + alp[i] * alat[j] * B[k] / (1 + B[k] * B[k]);
-          dB[k] = eta[i] * lap(B[k], Bb, Bt, Bl, Br) + detadr * drB - advB + CO * s * (Brad * dOr + Bth * dOt / r) / (1 + B[k] * B[k] / 16) - 0.3 * B[k] * B[k] * B[k] * (conv[i] * (rc[i] > 0.9 ? 1 : 0.05) + 0.02); // strong field resists the shear (first quench) and is removed by magnetic buoyancy (last term)
+          const detadr = (etaMF[i + 1] - etaMF[i]) / dr[i], drB = (Bt * (r + hp) - Bb * (r - hm)) / (hp + hm) / r;
+          dA[k] = etaM[i] * lap(A[k], Ab, At, Al, Ar) - advA + alp[i] * alat[j] * B[k] / (1 + B[k] * B[k]) + (btach ? blsrc[i] * blat[j] * btach[j] : 0);
+          dB[k] = etaM[i] * lap(B[k], Bb, Bt, Bl, Br) + detadr * drB - advB + CO * s * (Brad * dOr + Bth * dOt / r) / (1 + B[k] * B[k] / 16) - 0.3 * B[k] * B[k] * B[k] * (conv[i] * (rc[i] > 0.9 ? 1 : 0.05) + 0.02); // strong field resists the shear (first quench) and is removed by magnetic buoyancy (last term)
         }
       }
       for (let k = 0; k < N; k++) { Om[k] = dOm[k]; let a = A[k] + dt * dA[k], b = B[k] + dt * dB[k]; if (a < 1e-60 && a > -1e-60) a = 0; if (b < 1e-60 && b > -1e-60) b = 0; A[k] = a; B[k] = b; } // tiny values are zeroed: denormal numbers are very slow
@@ -127,7 +136,7 @@
       return { time, omin, omax, bmax, eB: e / N, surfEq: Om[top * NT + eq], surfPole: Om[top * NT + pole], finite: isFinite(e) && isFinite(omin) };
     }
     function setParams(p) { Object.assign(P, p); setup(); dtMax = stable(); }
-    return { NR, NT, rc, re, th, Om, B, A, BR, BT, eta, ur, ut, conv, alp, step, advance, diag, setParams, seedField, get time() { return time; }, get dtMax() { return dtMax; }, params: P };
+    return { get fluxTransport() { return !!FT; }, NR, NT, rc, re, th, Om, B, A, BR, BT, eta, ur, ut, conv, alp, step, advance, diag, setParams, seedField, get time() { return time; }, get dtMax() { return dtMax; }, params: P };
   }
   g.StarDynamics = { makeDynamics };
 })(typeof self !== 'undefined' ? self : globalThis);

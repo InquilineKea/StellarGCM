@@ -226,9 +226,10 @@
     ser.push({ x: rc, y: brms.map((v) => lo + (hi - lo) * v / bm), color: '#ffffff', dash: [3, 3], label: 'toroidal field (scaled)' });
     plot($('ctach'), { series: ser, x0: t.r - half, x1: t.r + half, y0: lo - 0.05 * (hi - lo), y1: hi + 0.12 * (hi - lo), bands: bands.concat(inGrid ? [] : []), xlabel: inGrid ? 'fraction of radius' : 'outside the flow grid', xfmt: (v) => v.toFixed(3) });
   }
+  const tscale = () => flowInfo && flowInfo.ft ? 20 : 1; // flux-transport stars have cycles of about two diffusion times, so their time charts span 20 times longer
   // butterfly diagram: toroidal field at the base of the outer convection zone (or the top of the core) against latitude and time
   const bfly = (() => { const NC = 360; let cols = [], last = -1, flips = [], sign = 0;
-    return { reset() { cols = []; last = -1; flips = []; sign = 0; }, push() { if (!snap || !flowInfo || !flowInfo.interfaces.length) return; if (snap.time - last < 0.0006) return; last = snap.time;
+    return { reset() { cols = []; last = -1; flips = []; sign = 0; }, push() { if (!snap || !flowInfo || !flowInfo.interfaces.length) return; if (snap.time - last < 0.0006 * tscale()) return; last = snap.time;
       const env = outerEnvelope(cur.star), f = env ? flowInfo.interfaces.reduce((a, b) => Math.abs(b.r - env.r0) < Math.abs(a.r - env.r0) ? b : a) : flowInfo.interfaces[0], i = nearestR(f.r + (env ? 0.015 : -0.0)), NT = snap.NT, c = new Float32Array(NT); for (let j = 0; j < NT; j++) c[j] = snap.B[i * NT + j];
       cols.push(c); if (cols.length > NC) cols.shift(); const v = c[Math.round(NT * 0.36)], s = Math.abs(v) > 1e-4 ? Math.sign(v) : 0; if (s && sign && s !== sign) flips.push(snap.time); if (s) sign = s; if (flips.length > 8) flips.shift(); },
       cycle() { return flips.length >= 3 ? 2 * (flips[flips.length - 1] - flips[0]) / (flips.length - 1) : 0; },
@@ -361,7 +362,7 @@
     else h += '<p class="note">The selected tachocline lies outside the flow grid, so no stress is computed for it.</p>';
     el.innerHTML = h;
   }
-  const slope = (() => { let pts = [], last = -1; return { reset() { pts = []; last = -1; }, push() { const st = cur.star, t = st && st.tach[+$('tsel').value]; if (!snap || !t || !(t.r > snap.rc[0] + 0.02 && t.r < 0.985)) return; if (snap.time - last < 0.0006) return; last = snap.time;
+  const slope = (() => { let pts = [], last = -1; return { reset() { pts = []; last = -1; }, push() { const st = cur.star, t = st && st.tach[+$('tsel').value]; if (!snap || !t || !(t.r > snap.rc[0] + 0.02 && t.r < 0.985)) return; if (snap.time - last < 0.0006 * tscale()) return; last = snap.time;
       const NT = snap.NT, i = nearestR(t.r + (t.below ? 0.015 : -0.015)); let b = 0; for (let j = 0; j < NT; j++) b += snap.B[i * NT + j] ** 2; pts.push([snap.time, slopeAt(t, 0), slopeAt(t, 30), slopeAt(t, 60), Math.sqrt(b / NT)]); if (pts.length > 360) pts.shift(); },
     draw(cv) { if (pts.length < 2) { plot(cv, { series: [], x0: 0, x1: 1, y0: 0, y1: 1, xlabel: 'waiting for the flow model' }); return; } const x = pts.map((p) => p[0]); let lo = 1e9, hi = -1e9, bm = 1e-12; for (const p of pts) { for (let k = 1; k <= 3; k++) { lo = Math.min(lo, p[k]); hi = Math.max(hi, p[k]); } bm = Math.max(bm, p[4]); } if (hi - lo < 1e-3) { lo -= 5e-4; hi += 5e-4; }
       const ser = [[1, '#ef8a62', 'equator'], [2, '#f2cc26', '30°'], [3, '#67a9cf', '60°']].map(([k, c, n]) => ({ x, y: pts.map((p) => p[k]), color: c, label: n })); ser.push({ x, y: pts.map((p) => lo + (hi - lo) * p[4] / bm), color: '#ffffff', dash: [3, 3], label: 'field strength (scaled)' });
@@ -385,7 +386,7 @@
   function drawSpots() {
     const cv = $('cspots'), st = cur.star, env = st && outerEnvelope(st); if (!st) return;
     if (!env) { plot(cv, { series: [], x0: 0, x1: 1, y0: -90, y1: 90, xlabel: 'no spots on this star' }); $('actstats').textContent = 'This star has no deep outer convection zone, so the model makes no spots, loops or flares on it.'; return; }
-    const t1 = snap ? snap.time : 1, t0 = t1 - 0.216, d = act.dots, f = act.flares.filter((q) => q.t > t0), deg = 180 / Math.PI, ser = [];
+    const t1 = snap ? snap.time : 1, t0 = t1 - 0.216 * tscale(), d = act.dots, f = act.flares.filter((q) => q.t > t0), deg = 180 / Math.PI, ser = [];
     for (const [sg, c, n] of [[1, '#ef8a62', 'leading spot positive'], [-1, '#67a9cf', 'negative']]) { const q = d.filter((p) => p.sgn === sg && p.t > t0); ser.push({ x: q.map((p) => p.t), y: q.map((p) => p.lat * deg), color: c, dots: 1.6, label: n }); }
     ser.push({ x: f.map((q) => q.t), y: f.map((q) => q.lat * deg), color: '#ffffff', dots: 3, label: 'flare' });
     plot(cv, { series: ser, x0: t0, x1: t1, y0: -90, y1: 90, xlabel: 'flow model time (diffusion times)', ylabel: 'latitude', xfmt: (v) => v.toFixed(2) });
