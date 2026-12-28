@@ -7,7 +7,9 @@ ESTER, GENEC or CESAM, or for 3D radiation-hydrodynamic simulations.
 
 ## Run it
 
-No build step. Serve the `web` folder and open it:
+Live page: https://inquilinekea.github.io/StellarGCM/
+
+No build step to run it locally. Serve the `web` folder and open it:
 
 ```
 cd web && python3 -m http.server 8137      # then open http://localhost:8137
