@@ -5,7 +5,7 @@ const SM = globalThis.StarModels, PD = globalThis.PRESET_DATA, C = globalThis.St
 const EXPECT = { sun: [[0.95, 1.1], [0.9, 1.15], [5600, 5900], false], richdwarf: [[0.6, 1.2], [0.2, 1.2], [4300, 6000], false], subdwarf: [[0.4, 1.1], [0.1, 1.5], [4800, 7000], false],
   procyon: [[1.7, 2.4], [5, 9], [6200, 7000], true], sirius: [[1.5, 1.9], [18, 30], [8800, 10500], true], altair: [[1.5, 2.2], [8, 13], [7000, 8500], true], vega: [[1.9, 3.0], [30, 60], [8800, 10200], true],
   achernar: [[4.5, 8], [1500, 4000], [13000, 20000], true], ostar: [[6, 16], [5e4, 1e6], [28000, 50000], true], subgiant: [[1.5, 4], [1.5, 8], [4700, 6200], false], kic11026764: [[2.0, 2.1], [3.5, 4.6], [5500, 5900], false], rrlyrae: [[4, 6.5], [30, 60], [6000, 7400], true],
-  wolfrayet: [[0.6, 2], [1e5, 6e5], [8e4, 1.5e5], true], lowrgb: [[4.5, 7], [13, 15], [4400, 5000], false], redgiant: [[10, 80], [30, 1500], [3500, 5000], false], agb: [[120, 400], [2000, 12000], [2500, 3600], true] }; // agb: the flow model starts above the core
+  wolfrayet: [[0.6, 2], [1e5, 6e5], [8e4, 1.5e5], true], sunevo: [[0.998, 1.002], [0.997, 1.003], [5750, 5795], false], lowrgb: [[4.5, 7], [13, 15], [4400, 5000], false], redgiant: [[10, 80], [30, 1500], [3500, 5000], false], agb: [[120, 400], [2000, 12000], [2500, 3600], true] }; // agb: the flow model starts above the core
 let bad = 0; const fail = (k, m) => { bad++; console.log('FAIL', k, m); }, inr = (x, r) => x >= r[0] && x <= r[1];
 for (const key of Object.keys(EXPECT)) {
   const d = PD[key]; if (!d) { fail(key, 'missing preset'); continue; }

@@ -142,6 +142,25 @@ corona.
   the top of the gravity-wave cavity. The AGB preset has radial modes only. The cores of these
   envelope models are inert and isothermal, so core-sensitive numbers are indicative.
 
+**Evolution on the main sequence** (`evolve` in `web/models.js`, `tools/evolve.js`, `tools/suncal.js`)
+
+- Starts from a star of uniform composition, burns hydrogen at each mass shell at the rate the
+  model's pp chain and CNO cycle release energy, keeps every convective zone mixed, and solves
+  the structure again after each step (steps of at most 0.025 in hydrogen fraction). Age is the
+  sum of the steps. In the page: "Evolve from birth", "Continue from this model" and "Run until
+  core hydrogen runs out", with a chart of the track.
+- Not included: settling of helium and metals, mass loss, mixing beyond convective boundaries,
+  rotational mixing, the pre-main-sequence, and anything after core hydrogen runs out.
+- "Sun, evolved from birth" preset: starting hydrogen 0.709 (helium 0.273) and mixing length 2.03
+  were calibrated so that 1 solar mass has radius 1.000 and brightness 1.000 at 4.57 billion
+  years. It then has core hydrogen 0.364, centre 15.5 million K and 151 g/cm3, convection zone
+  base at 0.731 of the radius (measured 0.713; models without helium settling are known to come
+  out too shallow), and oscillation frequencies 3.7 microhertz RMS from the 81 BiSON modes. Its
+  core hydrogen runs out at 8.9 billion years.
+- One run each from the command line: 2 solar masses reaches core hydrogen 0.02 at 0.90 billion
+  years and 10 solar masses reaches 0.017 at 20 million years, where the structure solver stops
+  converging. The original "Sun" preset (a fitted hydrogen profile, no age) is kept.
+
 **Pulsation and winds**
 - RR Lyrae: period from the van Albada and Baker relation when the model lies in an approximate
   instability strip. Mira-type period for AGB stars from a period-mass-radius relation. The
@@ -178,7 +197,7 @@ small.
 
 ## Limits
 
-- No time evolution, no mass transfer, no thermal pulses, no helium flash.
+- Time evolution on the main sequence only; no mass transfer, no thermal pulses, no helium flash.
 - Rotation changes the structure only through a spherical average; the 2D shape is drawn from
   the Roche model, not solved.
 - The flow model is a mean-field model with tuned coefficients. Its rotation patterns and

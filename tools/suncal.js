@@ -1,0 +1,9 @@
+// Calibrates the evolved Sun: starting hydrogen Xs and mixing length alpha so that a 1 solar mass star has radius 1 and brightness 1 at 4.57 Gyr.
+const W = __dirname + '/../web/'; for (const f of ['opacity-data', 'physics', 'structure', 'models', 'presets-data']) require(W + f + '.js');
+const SM = globalThis.StarModels, PD = globalThis.PRESET_DATA, sun = PD.sun, AGE = 4.57e9, Z = +process.argv[2] || sun.p.Z;
+function run(Xs, alpha) { const t = Object.assign({}, sun.p, { Z, Xs, alpha, Xc: Xs, qc: 0, w: 0.5, rot: 0 }); delete t.xq; delete t.age; const b = Object.assign({}, sun.p); delete b.xq; delete b.age; const z = SM.reach(b, PD.sun0 ? PD.sun0.u : sun.u, t, null, 400); if (!z) return null; const r = SM.evolve(z.p, z.u, AGE, null, { dX: 0.02 }), o = r.track[r.track.length - 1]; return { F: [Math.log(o.R), Math.log(o.L)], r, o, z }; }
+let x = [+process.argv[3] || sun.p.Xs, +process.argv[4] || sun.p.alpha], c = run(x[0], x[1]);
+for (let it = 0; it < 8 && c; it++) { console.log('it', it, 'Xs', x[0].toFixed(5), 'alpha', x[1].toFixed(4), 'R', c.o.R.toFixed(5), 'L', c.o.L.toFixed(5), 'Xc', c.o.Xc.toFixed(4)); if (Math.max(Math.abs(c.F[0]), Math.abs(c.F[1])) < 2e-4) break;
+  const h = [0.004, 0.05], a = run(x[0] + h[0], x[1]), b = run(x[0], x[1] + h[1]); if (!a || !b) break; const J = [[(a.F[0] - c.F[0]) / h[0], (b.F[0] - c.F[0]) / h[1]], [(a.F[1] - c.F[1]) / h[0], (b.F[1] - c.F[1]) / h[1]]], d = J[0][0] * J[1][1] - J[0][1] * J[1][0];
+  x = [x[0] + (-c.F[0] * J[1][1] + c.F[1] * J[0][1]) / d, x[1] + (-c.F[1] * J[0][0] + c.F[0] * J[1][0]) / d]; c = run(x[0], x[1]); }
+if (c) { const p = c.r.p; p.xq = p.xq.map(v => +v.toFixed(5)); require('fs').writeFileSync('/tmp/sunevo.json', JSON.stringify({ p, u: c.r.u.map(v => +v.toFixed(6)), zams: { p: c.z.p, u: c.z.u } })); console.log('saved', JSON.stringify(p).length, 'chars'); }

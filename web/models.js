@@ -10,9 +10,12 @@
   //   rot   rotation rate as a fraction of the break-up rate
   const KEYS = ['M', 'Z', 'Xs', 'Xc', 'qc', 'w', 'co', 'qco', 'alpha', 'rot', 'qfit'];
   const DEF = { M: 1, Z: 0.02, Xs: 0.7, Xc: 0.7, qc: 0, w: 0.5, co: 0, qco: 0.1, alpha: 1.8, rot: 0, qfit: 0.5 };
+  // Hydrogen table for evolved models: p.xq holds X at NQ + 1 values of q = (j / NQ)^1.4 (finer near the centre), straight lines between.
+  const NQ = 320, QG = new Float64Array(NQ + 1); for (let j = 0; j <= NQ; j++) QG[j] = Math.pow(j / NQ, 1.4);
+  function xTab(xq, q) { const f = Math.pow(q <= 0 ? 0 : q >= 1 ? 1 : q, 1 / 1.4) * NQ, j = Math.min(NQ - 1, Math.floor(f)), t = (QG[j + 1] - QG[j]) > 0 ? (q - QG[j]) / (QG[j + 1] - QG[j]) : 0; return xq[j] + (xq[j + 1] - xq[j]) * Math.max(0, Math.min(1, t)); }
   function compOf(p) {
     return function (q, o) {
-      const t = (q - p.qc) / p.w, X = p.Xc + (p.Xs - p.Xc) * (t <= 0 ? 0 : t >= 1 ? 1 : (1 - Math.exp(-3 * t)) / 0.950213); // steep near the burnt core, as in evolved models
+      const t = (q - p.qc) / p.w, X = p.xq ? xTab(p.xq, q) : p.Xc + (p.Xs - p.Xc) * (t <= 0 ? 0 : t >= 1 ? 1 : (1 - Math.exp(-3 * t)) / 0.950213); // steep near the burnt core, as in evolved models
       const co = p.co > 0 ? p.co * (1 - sstep((q - p.qco) / (0.15 * p.qco + 0.01))) * (1 - X / Math.max(p.Xs, 1e-9)) : 0;
       o.X = X; o.Z = p.Z; o.co = Math.min(co, 1 - X - p.Z); o.Y = 1 - X - p.Z - o.co;
       o.AZ = (p.Z * 15.5 + o.co * 13.7) / (p.Z + o.co + 1e-30); o.xcno = 0.7 * p.Z; o.zbar = 1 + o.Y + 6 * o.co;
@@ -22,7 +25,7 @@
   function withOmega(p, u) { // rotation rate from the break-up fraction and the current radius
     const R = Math.exp(u[2]), q = Object.assign({}, p); q.Omega = p.rot * Math.sqrt(8 * C.G * p.M * C.Msun / (27 * R * R * R)); return q;
   }
-  function mix(a, b, s) { const o = {}; for (const k of KEYS) o[k] = k === 'M' || k === 'Z' ? Math.exp(Math.log(a[k]) + s * (Math.log(b[k]) - Math.log(a[k]))) : a[k] + s * (b[k] - a[k]); return o; }
+  function mix(a, b, s) { const o = {}; if (b.xq) { o.xq = b.xq; o.age = b.age; } for (const k of KEYS) o[k] = k === 'M' || k === 'Z' ? Math.exp(Math.log(a[k]) + s * (Math.log(b[k]) - Math.log(a[k]))) : a[k] + s * (b[k] - a[k]); return o; }
   // Walk from a converged model (p0, u0) to the target parameters, shortening the step whenever the solver fails.
   function reach(p0, u0, target, onStep, maxSteps) {
     let p = Object.assign({}, DEF, p0), u = u0.slice(), s = 0, ds = 0.25, prev = null, n = 0; const t = Object.assign({}, DEF, target), a = p;
@@ -36,6 +39,38 @@
       else { ds *= 0.4; if (ds < 2e-5) return null; }
     }
     return s >= 1 ? { p, u, steps: n } : null;
+  }
+  // ---- evolution on the main sequence: hydrogen is burnt where the model releases energy, convective zones are kept mixed, and the
+  // structure is solved again after each step. No settling of helium, no mass loss, no mixing beyond the convective boundary.
+  const QPP = 6.27e18, QCNO = 5.98e18, YR = 3.156e7; // erg per gram of hydrogen burnt (neutrino losses taken off)
+  function rates(pr) { // dX/dt (per second) and the convective flag on the q grid
+    const pts = pr.pts, n = pts.length, r = new Float64Array(NQ + 1), cv = new Uint8Array(NQ + 1); let i = 0;
+    for (let j = 0; j <= NQ; j++) { const m = QG[j] * pr.M; while (i < n - 2 && pts[i + 1].m < m) i++; const a = pts[i], b = pts[i + 1], t = Math.max(0, Math.min(1, (m - a.m) / (b.m - a.m + 1e-300)));
+      r[j] = (a.pp + t * (b.pp - a.pp)) / QPP + (a.cno + t * (b.cno - a.cno)) / QCNO; cv[j] = (t < 0.5 ? a : b).conv ? 1 : 0; }
+    return { r, cv };
+  }
+  function burn(xq, rt, dt) { // one explicit step, then mixing of each convective zone
+    const x = new Float64Array(NQ + 1); for (let j = 0; j <= NQ; j++) x[j] = Math.max(0, xq[j] - rt.r[j] * dt);
+    for (let j = 0; j <= NQ;) { if (!rt.cv[j]) { j++; continue; } let k = j; while (k < NQ && rt.cv[k + 1]) k++;
+      if (k > j) { let sm = 0, sx = 0; for (let i = j; i <= k; i++) { const w = 0.5 * (QG[Math.min(NQ, i + 1)] - QG[Math.max(0, i - 1)]) ; sm += w; sx += w * x[i]; } for (let i = j; i <= k; i++) x[i] = sx / sm; } j = k + 1; }
+    return x;
+  }
+  // Evolve from (p, u) until the age reaches tEnd (years) or the centre runs out of hydrogen. onStep(row) may return false to stop.
+  function evolve(p0, u0, tEnd, onStep, opt) {
+    opt = opt || {}; let p = Object.assign({}, DEF, p0), u = u0.slice(), age = p.age || 0; const c = {}, dX = opt.dX || 0.025, track = [];
+    if (!p.xq) { const f = compOf(p), xq = new Array(NQ + 1); for (let j = 0; j <= NQ; j++) { f(QG[j], c); xq[j] = c.X; } p.xq = xq; }
+    const row = (pr) => ({ age, R: pr.R / C.Rsun, L: pr.L / C.Lsun, Teff: pr.Teff, Xc: p.xq[0], Tc: pr.Tc, rhoc: pr.rhoc });
+    let pr = star(withOmega(p, u)).profile(u), dtPrev = 0, why = 'age reached'; track.push(row(pr)); if (onStep) onStep(track[0], p, u);
+    for (let n = 0; n < (opt.maxSteps || 400) && age < tEnd * (1 - 1e-9); n++) {
+      if (p.xq[0] < (opt.xEnd || 0.002)) { why = 'core hydrogen exhausted'; break; }
+      const rt = rates(pr); let rmax = 0; { const d0 = 1e3 * YR, x1 = burn(p.xq, rt, d0); for (let j = 0; j <= NQ; j++) if (p.xq[j] > 0.01) rmax = Math.max(rmax, (p.xq[j] - x1[j]) / d0); } // after mixing: a convective core burns as a whole
+      let dt = Math.min(dX / Math.max(rmax, 1e-40), (tEnd - age) * YR, dtPrev ? 2 * dtPrev : Infinity), r = null, pn = null;
+      for (let k = 0; k < 7 && !r; k++, dt *= r ? 1 : 0.4) { pn = Object.assign({}, p, { xq: Array.from(burn(p.xq, rt, dt)) }); r = star(withOmega(pn, u)).solve(u, 16); }
+      if (!r) { why = 'the structure solver failed'; break; }
+      age += dt / YR; dtPrev = dt; p = pn; p.age = age; u = r.u; pr = star(withOmega(p, u)).profile(u); const rw = row(pr); track.push(rw); if (onStep && onStep(rw, p, u) === false) { why = 'stopped'; break; }
+    }
+    if (why === 'age reached' && age < tEnd * (1 - 1e-9) && p.xq[0] >= (opt.xEnd || 0.002)) why = 'paused';
+    p.Xc = p.xq[0]; p.age = age; return { p, u, track, why };
   }
   // ---- analysis of a converged model: zones, tachocline layers, rotation, pulsation, wind ------------------------------------
   function interp(xs, ys, x) { let lo = 0, hi = xs.length - 1; if (x <= xs[0]) return ys[0]; if (x >= xs[hi]) return ys[hi]; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= x) lo = m; else hi = m; } return ys[lo] + (ys[hi] - ys[lo]) * (x - xs[lo]) / (xs[hi] - xs[lo] + 1e-300); }
@@ -119,5 +154,5 @@
       COm: Math.min(1500, Math.max(150, 480 * Math.sqrt(Math.max(co, 0.01)))), Rm: 0.5,
       MX: Math.min(2, 6 / Math.max(co, 0.1)) }; // Maxwell stress against turbulent viscous stress for a field in balance with convection: about 3 v / (l Omega)
   }
-  g.StarModels = { KEYS, DEF, compOf, star, reach, withOmega, sstep, analyse, flowInput, roche, interp };
+  g.StarModels = { evolve, KEYS, DEF, compOf, star, reach, withOmega, sstep, analyse, flowInput, roche, interp };
 })(typeof self !== 'undefined' ? self : globalThis);

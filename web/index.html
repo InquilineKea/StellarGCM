@@ -43,6 +43,10 @@
   <h2>Toroidal field at the tachocline over time</h2><canvas id="cbfly" class="chart"></canvas>
   <h2>Spots and flares over time</h2><canvas id="cspots" class="chart"></canvas><p class="note" id="actstats"></p>
   <h2 id="lch">Brightness over one pulsation</h2><canvas id="clight" class="chart"></canvas>
+  <h2>Evolution on the main sequence</h2>
+  <div class="row fitrow"><label>Age to reach (billion years)<input id="eage" type="number" value="4.57" step="any" min="0"></label></div>
+  <div class="row"><button id="evbirth">Evolve from birth</button> <button id="evon">Continue from this model</button> <button id="evend">Run until core hydrogen runs out</button> <button id="evstop" style="display:none">Stop</button></div>
+  <canvas id="cevo" class="chart"></canvas><p class="note" id="evonote">Starts from a star of uniform composition with this mass, metals, surface hydrogen and mixing length, burns hydrogen where the model releases energy, keeps convective zones mixed and solves the structure again at each step. Age is then a result. Main sequence only.</p>
   <h2>Oscillations (asteroseismology)</h2><div id="seis"><p class="note">Computing the oscillation modes…</p></div>
   <h2>Fit a star to measured oscillations</h2>
   <div class="row fitrow"><label>Large separation (µHz)<input id="fdnu" type="number" value="135.1" step="any"></label><label>Frequency of maximum power (µHz)<input id="fnumax" type="number" value="3090" step="any"></label><label>Surface temperature (K)<input id="fteff" type="number" value="5772" step="any"></label></div>

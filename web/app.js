@@ -4,6 +4,7 @@
   const Msun = 1.989e33, Rsun = 6.957e10, Lsun = 3.828e33, $ = (id) => document.getElementById(id);
   const PRESETS = [
     ['sun', 'Sun', 'G2 dwarf. Radiative interior under a convective envelope, with the tachocline between them near 0.71 of the radius.'],
+    ['sunevo', 'Sun, evolved from birth', 'A 1 solar mass star evolved from a uniform start for 4.57 billion years. Its starting helium and mixing length were chosen so that it has the Sun\'s radius and brightness at that age.'],
     ['richdwarf', 'Metal-rich dwarf (0.9 Suns, 2.5× solar metals)', 'More metals make the gas more opaque, so the star is cooler and its convective envelope deeper.'],
     ['subdwarf', 'Metal-poor subdwarf (0.7 Suns, 1/30 solar metals)', 'Few metals make the gas transparent: hotter and smaller than a normal dwarf of its mass, with a shallow convective envelope.'],
     ['procyon', 'Procyon A', 'F5 star near the end of core hydrogen burning: small convective core, thin convective envelope.'],
@@ -47,7 +48,7 @@
   const solver = new Worker('solver-worker.js'), seisW = new Worker('solver-worker.js'), flow = new Worker('flow-worker.js'), waiting = {};
   let seisId = 0; seisW.onmessage = (e) => { const m = e.data; if (m.shape !== undefined) { if (m.id === modeReq && m.ok) { view.modeFn = m.shape; const N = 256, d = new Uint8Array(N * 4); for (let i = 0; i < N; i++) { d[i * 4] = 127.5 + 127.5 * clamp(interp(m.shape.x, m.shape.er, (i + 0.5) / N), -1, 1); d[i * 4 + 3] = 255; } view.setMode(d, N); drawMode(); } return; } if (m.id !== seisId) return; cur.seis = m.ok ? m.seis : null; cur.seisErr = m.ok ? '' : (m.error || 'failed'); drawSeis(); dirtyCharts = true; };
   function ask(msg) { return new Promise((res) => { const id = ++reqId; waiting[id] = res; solver.postMessage(Object.assign({ id }, msg)); }); }
-  solver.onmessage = (e) => { const m = e.data; if (m.progress !== undefined) { $('status').textContent = 'solving… ' + Math.round(m.progress * 100) + '%'; return; } const r = waiting[m.id]; delete waiting[m.id]; if (r) r(m); };
+  solver.onmessage = (e) => { const m = e.data; if (m.evo) { evoTrack.push(m.evo); $('status').textContent = 'evolving… ' + fmt(m.evo.age / 1e9, 3) + ' billion years'; drawEvo(); return; } if (m.progress !== undefined) { $('status').textContent = (m.text || 'solving… ') + Math.round(m.progress * 100) + '%'; return; } const r = waiting[m.id]; delete waiting[m.id]; if (r) r(m); };
   flow.onmessage = (e) => { const m = e.data; if (m.gen !== gen) return; if (m.kind === 'ready') flowInfo = m; else if (m.kind === 'snap') { snap = m; dirtyTex = true; onSnap(); } else if (m.kind === 'blowup') $('status').textContent = 'The flow model became unstable; lower a flow slider and pick the star again.'; };
   function startFlow() { snap = null; flowInfo = null; bfly.reset(); act.reset(); slope.reset(); gen++; flow.postMessage({ cmd: 'init', gen, star: cur.star, params: fpar }); flow.postMessage({ cmd: 'run', run: running }); }
 
@@ -55,9 +56,9 @@
   function adopt(m, key) { cur.p = m.p; cur.u = m.u; cur.giant = m.giant; cur.star = m.star; if (key) cur.key = key; try { sessionStorage.setItem('stellar-observatory-model-v1', JSON.stringify({ key: cur.key || 'sun', star: { M: m.star.M, L: m.star.L.at(-1), rot: m.star.rot } })); } catch(e) {} $('observe').href = 'observatory.html?current=1&star=' + encodeURIComponent(cur.key || 'sun'); const n = m.star.L.length; cur.Lgiant = m.star.L[n - 1] / Lsun; syncSliders(); refreshStar(); startFlow();
     cur.seis = null; cur.seisErr = ''; view.modeSel = null; view.modeFn = null; drawMode(); seisId++; seisW.postMessage({ cmd: 'seismo', id: seisId, p: m.p, u: m.u, giant: m.giant }); drawSeis(); }
   // A run is shared as a link: the model's parameters and solution vector, the flow settings and the view, packed into the address after '#run='.
-  function runLink() { const o = { k: cur.key, p: cur.p, u: cur.u.map((v) => +v.toFixed(6)), g: cur.giant ? 1 : 0, f: fpar, fd: $('field').value, cut: $('cut').checked ? 1 : 0, st: $('stretch').checked ? 1 : 0 };
+  function runLink() { const o = { k: cur.key, p: cur.p.xq ? Object.assign({}, cur.p, { xq: cur.p.xq.map((v) => +v.toFixed(4)) }) : cur.p, u: cur.u.map((v) => +v.toFixed(6)), g: cur.giant ? 1 : 0, f: fpar, fd: $('field').value, cut: $('cut').checked ? 1 : 0, st: $('stretch').checked ? 1 : 0 };
     return location.origin + location.pathname + '#run=' + btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
-  function readLink() { const h = /#run=([\w-]+)/.exec(location.hash); if (!h) return null; try { const o = JSON.parse(atob(h[1].replace(/-/g, '+').replace(/_/g, '/'))); if (!o.p || !Array.isArray(o.u) || o.u.some((v) => !isFinite(v)) || !self.PRESET_DATA[o.k]) return null; for (const k in o.p) if (!isFinite(o.p[k])) return null; return o; } catch (e) { return null; } }
+  function readLink() { const h = /#run=([\w-]+)/.exec(location.hash); if (!h) return null; try { const o = JSON.parse(atob(h[1].replace(/-/g, '+').replace(/_/g, '/'))); if (!o.p || !Array.isArray(o.u) || o.u.some((v) => !isFinite(v)) || !self.PRESET_DATA[o.k]) return null; for (const k in o.p) if (k === 'xq' ? !Array.isArray(o.p[k]) || o.p[k].some((v) => !isFinite(v)) : !isFinite(o.p[k])) return null; return o; } catch (e) { return null; } }
   async function share() { const url = runLink(), el = $('share'); history.replaceState(null, '', url); try { await navigator.clipboard.writeText(url); el.textContent = 'Link copied'; } catch (e) { el.textContent = 'Link is in the address bar'; } setTimeout(() => { el.textContent = 'Share this run'; }, 2500); }
   const fEl = {};
   async function pick(key) {
@@ -84,7 +85,7 @@
   }
   function onStruct(key, v) {
     if (key === 'L') { solveTo(cur.p, v); return; }
-    const t = Object.assign({}, cur.p); t[key] = v; if (key === 'Xs') t.Xc = Math.min(t.Xc, v); if (key === 'Xc') t.Xc = Math.min(v, t.Xs);
+    const t = Object.assign({}, cur.p); t[key] = v; if (key !== 'alpha' && key !== 'rot') delete t.age; if (key === 'Xs' || key === 'Xc' || key === 'qc') { delete t.xq; } if (key === 'Xs') t.Xc = Math.min(t.Xc, v); if (key === 'Xc') t.Xc = Math.min(v, t.Xs);
     if (cur.giant && key === 'M') { t.qc = cur.p.qc * cur.p.M / v; t.qco = cur.p.qco * cur.p.M / v; if (t.qc > 0.9) { syncSliders(); return; } } // the core keeps its mass
     if (cur.giant && key === 'Xc') { syncSliders(); return; }
     solveTo(t, cur.Lgiant);
@@ -146,7 +147,7 @@
     view.phaseRate = [1, 0, 0]; view.tfac = 1; view.spinPeriod = isFinite(st.rot.period) ? clamp(8 + 9 * Math.log10(Math.max(st.rot.period, 0.2) / 0.3), 6, 40) : Infinity; view.pulsPeriod = st.puls ? (st.puls.kind === 'Mira type' ? 9 : 4) : 0;
     const g = (l, v) => '<div><span>' + l + '</span><b>' + v + '</b></div>', b = st.burn, src = [['hydrogen (pp chain)', b.pp], ['hydrogen (CNO cycle)', b.cno], ['helium', b.he]].filter((q) => q[1] > 0.005).map((q) => Math.round(q[1] * 100) + '% ' + q[0]).join(', ');
     $('stats').innerHTML = g('Mass', fmt(st.M / Msun) + ' Suns') + g('Radius', fmt(st.R / Rsun) + ' Suns') + g('Brightness', fmt(L) + ' Suns') + g('Surface temperature', fmt(st.Teff) + ' K (class ' + spType(st.Teff) + ')') +
-      g('Centre temperature', fmt(st.Tc / 1e6) + ' million K') + g('Centre density', fmt(st.rhoc) + ' g/cm³') + g('Rotation period', isFinite(st.rot.period) ? fmt(st.rot.period) + ' days' : 'not rotating') + g('Equator speed', fmt(st.rot.veq) + ' km/s') +
+      (cur.p.age !== undefined ? g('Age (computed)', ageText(cur.p.age)) + g('Core hydrogen left', fmt(cur.p.Xc, 3)) : '') + g('Centre temperature', fmt(st.Tc / 1e6) + ' million K') + g('Centre density', fmt(st.rhoc) + ' g/cm³') + g('Rotation period', isFinite(st.rot.period) ? fmt(st.rot.period) + ' days' : 'not rotating') + g('Equator speed', fmt(st.rot.veq) + ' km/s') +
       g('Flattening', (st.rot.flat * 100).toFixed(1) + '% (equator ' + fmt(st.rot.Req / Rsun) + ', pole ' + fmt(st.rot.Rp / Rsun) + ' Suns)') + g('Pole and equator', fmt(st.rot.Tpole) + ' K and ' + fmt(st.rot.Teq) + ' K') +
       g('Energy source', (cur.giant ? 'shell burning (brightness given): ' : '') + (src || 'none')) + g('Pulsation', st.puls ? st.puls.kind + ', ' + fmt(st.puls.period) + ' days' : 'stable') +
       g('Wind', st.wind.mdot > 0 ? fmt(st.wind.mdot) + ' Suns/yr at ' + fmt(st.wind.vinf) + ' km/s' : 'negligible') + g('Rotation against convection', 'Coriolis number ' + fmt(st.conv_.coriolis));
@@ -284,6 +285,23 @@
     for (const k of ks) h += '<tr><td>degree ' + k.l + '</td><td>' + fmt(k.nu, 5) + ' µHz</td><td>' + fmt(splitOf(k, 1, true) * nuRot, 3) + ' nHz</td><td>' + fmt(splitOf(k, 1, false) * nuRot, 3) + ' nHz</td></tr>';
     el.innerHTML = h + '</table><p class="note">Each non-radial mode is split by rotation into 2 × degree + 1 peaks this far apart. Mean rotation rate: ' + fmt(nuRot, 3) + ' nHz. The splitting weighs the rotation where the mode has its energy, so differences between the two columns come from the flow model\'s rotation profile.</p>';
   }
+  // ---- evolution on the main sequence -----------------------------------------------------------------------------------------------
+  let evoTrack = [], evoStop = false;
+  function ageText(yr) { return yr >= 1e9 ? fmt(yr / 1e9, 3) + ' billion years' : fmt(yr / 1e6, 3) + ' million years'; }
+  function drawEvo() { const t = evoTrack; if (t.length < 2) { const cv = $('cevo'), c = cv.getContext('2d'); c.clearRect(0, 0, cv.width, cv.height); return; } const x = t.map((o) => o.age / 1e9);
+    plot($('cevo'), { series: [{ x, y: t.map((o) => o.L / t[0].L), color: '#ffd27a', label: 'brightness' }, { x, y: t.map((o) => o.R / t[0].R), color: '#67a9cf', label: 'radius' }, { x, y: t.map((o) => o.Teff / t[0].Teff), color: '#ef8a62', label: 'temperature' }, { x, y: t.map((o) => o.Xc / Math.max(t[0].Xc, 1e-9)), color: '#9ad17a', dash: [3, 3], label: 'core hydrogen' }], x0: 0, x1: x[x.length - 1], xlabel: 'age (billion years); each curve relative to its value at birth' }); }
+  async function evolveStar(mode) {
+    if (pending) return; if (cur.giant || cur.p.co > 0) { $('evonote').textContent = 'Only hydrogen-burning stars can be evolved here: pick a main-sequence star.'; return; }
+    let age = mode === 'end' ? 1e12 : +$('eage').value * 1e9; const birth = mode === 'birth' || (mode === 'end' && !cur.p.xq) || !cur.p.xq; if (!(age > 0)) return;
+    if (!birth && mode === 'on' && age <= (cur.p.age || 0)) { $('evonote').textContent = 'This model is already ' + ageText(cur.p.age || 0) + ' old: enter a greater age, or evolve from birth.'; return; }
+    pending = true; if (birth) evoTrack = []; $('status').textContent = 'evolving…';
+    const t0 = Date.now(), stopB = $('evstop'); let m = null, p = cur.p, u = cur.u, first = birth; evoStop = false; stopB.style.display = '';
+    for (;;) { const r = await ask({ cmd: 'evolve', p, u, age, birth: first, steps: 3 }); if (!r.ok) break; m = r; p = r.p; u = r.u; first = false; if (r.why !== 'paused') break; if (evoStop) { m.why = 'stopped by you'; break; } } // a few steps at a time, so that it can be stopped
+    pending = false; stopB.style.display = 'none';
+    if (!m) { $('status').textContent = 'No newborn star found for these settings.'; return; } m.ms = Date.now() - t0;
+    adopt(m); const st = m.star, n = st.L.length; $('status').textContent = 'evolved in ' + (m.ms / 1000).toFixed(1) + ' s';
+    $('evonote').textContent = 'Stopped at ' + ageText(m.p.age) + ' (' + m.why + '): radius ' + fmt(st.R / Rsun, 4) + ' Suns, brightness ' + fmt(st.L[n - 1] / Lsun, 4) + ' Suns, ' + fmt(st.Teff, 4) + ' K, core hydrogen ' + fmt(m.p.Xc, 3) + '. No settling of helium, no mass loss, no mixing beyond convective boundaries. Moving the mass, metals or hydrogen sliders leaves this track.'; drawEvo();
+  }
   async function fitStar() {
     if (pending) return; const dnu = +$('fdnu').value, numax = +$('fnumax').value, teff = +$('fteff').value, el = $('fitnote'); if (cur.giant) { el.textContent = 'Fitting works on full models, not on the red giant and AGB envelope models.'; return; } if (!(dnu > 0 && numax > 0 && teff > 0)) { el.textContent = 'Enter three positive numbers.'; return; }
     pending = true; $('status').textContent = 'fitting…'; el.textContent = 'Fitting…'; const m = await ask({ cmd: 'fit', p: cur.p, u: cur.u, dnu, numax, teff }); pending = false; const f = m.fit;
@@ -389,7 +407,7 @@
     for (const [k, n] of PRESETS) { const o = document.createElement('option'); o.value = k; o.textContent = n; $('preset').appendChild(o); } for (const [k, n] of FIELDS) { const o = document.createElement('option'); o.value = k; o.textContent = n; $('field').appendChild(o); } for (const [k, n] of PROFS) { const o = document.createElement('option'); o.value = k; o.textContent = n; $('prof').appendChild(o); }
     for (const [k, label, lo, hi, log] of SL) sEl[k] = mkSlider($('sliders'), k, label, lo, hi, log, { change: (v) => onStruct(k, v) });
     for (const [k, label, lo, hi, v0] of FSL) { const s = mkSlider($('fsliders'), k, label, lo, hi, k === 'speed', { input: (v) => { if (k === 'speed') flow.postMessage({ cmd: 'speed', speed: v }); else { fpar[k] = v; flow.postMessage({ cmd: 'params', params: fpar }); } } }); s.set(v0); fEl[k] = s; } flow.postMessage({ cmd: 'speed', speed: 0.04 });
-    $('fitgo').onclick = fitStar; $('mdeg').onchange = () => modeMenus(true); $('mn').onchange = $('mm').onchange = pickMode; $('preset').onchange = () => pick($('preset').value); $('field').onchange = () => { dirtyTex = true; legend(); }; $('stretch').onchange = () => { dirtyTex = true; }; $('cut').onchange = () => { view.S.cut = $('cut').checked ? 1 : 0; };
+    $('fitgo').onclick = fitStar; $('evstop').onclick = () => { evoStop = true; }; $('evbirth').onclick = () => evolveStar('birth'); $('evon').onclick = () => evolveStar('on'); $('evend').onclick = () => evolveStar('end'); $('mdeg').onchange = () => modeMenus(true); $('mn').onchange = $('mm').onchange = pickMode; $('preset').onchange = () => pick($('preset').value); $('field').onchange = () => { dirtyTex = true; legend(); }; $('stretch').onchange = () => { dirtyTex = true; }; $('cut').onchange = () => { view.S.cut = $('cut').checked ? 1 : 0; };
     $('prof').onchange = $('xaxis').onchange = () => { dirtyCharts = true; }; $('tsel').onchange = () => { slope.reset(); dirtyCharts = true; }; $('pause').onclick = () => { running = !running; $('pause').textContent = running ? 'Pause' : 'Run'; flow.postMessage({ cmd: 'run', run: running }); }; $('seed').onclick = () => flow.postMessage({ cmd: 'seed', amp: 0.5 });
     const q = new URLSearchParams(location.search), first = self.PRESET_DATA[q.get('star')] ? q.get('star') : 'sun'; $('preset').value = first; if (q.get('field')) $('field').value = q.get('field'); if (q.get('stretch')) $('stretch').checked = true;
     const shared = readLink(); $('share').onclick = share;
