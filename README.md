@@ -31,6 +31,7 @@ field.
 | Achernar | B star near break-up rotation | full model |
 | O star | massive star with strong radiation pressure and a wind | full model |
 | Subgiant | hydrogen-exhausted core, deepening envelope | full model |
+| KIC 11026764 | Kepler subgiant with measured radius and oscillations | full model |
 | RR Lyrae star | helium-burning core, metal-poor, in the instability strip | full model |
 | Wolf-Rayet star | stripped helium star with a dense wind | full model |
 | Red giant, AGB star | huge convective envelope | envelope on an inert core, brightness given |
@@ -119,6 +120,11 @@ corona.
   interferometric 2.048 Suns (Kervella et al. 2004). Brightness (6.89 Suns) and surface
   temperature (6,534 K) then come out close to the measured values without being fitted. The
   model's large separation is 54.5 µHz against about 55 µHz measured (Bedding et al. 2010).
+- The KIC 11026764 preset (a Kepler subgiant, Metcalfe et al. 2010) has its mass (1.27 Suns) chosen
+  so that the radius is the measured 2.05 Suns, with metals 0.015; its temperature is then
+  5,749 K (measured about 5,680 K). Its large separation is 52.8 µHz against 50.8 ± 0.3 measured,
+  so the model is about 8% too dense and too massive: a static model with an isothermal core
+  cannot reach this radius at a lower mass. Its dipole modes are mixed, as observed.
 - "Share this run" in the header copies a link that holds the model's parameters and solution,
   the flow settings and the view; opening it restores that run.
 - The Sun preset is calibrated (`node tools/fit.js sun alpha,Xc R=1,L=1`). Against the measured

@@ -20,6 +20,7 @@ const LIST = [
   ['achernar', 'zams', [{ M: 6.2, Z: 0.014, Xs: 0.72 }, { Xc: 0.25, qc: 0.2, w: 0.15 }, { rot: 0.95 }]],
   ['ostar', 'zams', [{ M: 25, Z: 0.014, Xs: 0.72, Xc: 0.5, qc: 0.4, w: 0.15, rot: 0.3 }]],
   ['subgiant', 'sub', [{ M: 1.15, Z: 0.018, Xs: 0.715, qc: 0.1, w: 0.05, rot: 0.01 }]],
+  ['kic11026764', 'sub', [{ M: 1.15, Z: 0.018, Xs: 0.715, qc: 0.1, w: 0.05, rot: 0.01 }, { qc: 0.09 }, { M: 1.2 }, { Z: 0.015 }, { M: 1.26 }, { M: 1.2655 }]], // Kepler subgiant: mass chosen so the radius is the measured 2.05 Suns
   ['rrlyrae', 'hb', [{ M: 0.62, qc: 0.478 / 0.62, co: 0.4, qco: 0.12 }, { M: 0.64, qc: 0.478 / 0.64, rot: 0.01 }]],
   ['wolfrayet', 'he', [{ M: 12, co: 0.3, qco: 0.5, rot: 0.05 }]],
 ];

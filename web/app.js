@@ -13,6 +13,7 @@
     ['achernar', 'Achernar', 'B star spinning near break-up, among the most flattened stars known.'],
     ['ostar', 'O star (25 Suns)', 'Large convective core, radiative envelope held up partly by radiation pressure, a fast line-driven wind.'],
     ['subgiant', 'Subgiant (1.15 Suns)', 'Hydrogen is exhausted in the core and burns in a shell around it; the envelope is swelling and its convection deepening.'],
+    ['kic11026764', 'KIC 11026764 (Kepler subgiant)', 'A subgiant measured by Kepler: radius about 2.05 Suns, about 5,680 K, large separation 50.8 microhertz. The model\'s mass is chosen to match the radius.'],
     ['redgiant', 'Red giant (1.1 Suns)', 'Envelope model: a small inert helium core, a hydrogen-burning shell and a convective envelope filling almost the whole star.'],
     ['rrlyrae', 'RR Lyrae star', 'Old metal-poor star burning helium in its core, inside the instability strip: it pulsates with a period near half a day.'],
     ['agb', 'AGB star', 'Envelope model: carbon-oxygen core, helium and hydrogen shells and a huge convective envelope that pulsates slowly and blows a dusty wind.'],

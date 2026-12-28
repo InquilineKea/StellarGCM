@@ -39,6 +39,6 @@
  }
  function inclinationSweep(mesh,u=0){return Array.from({length:19},(_,i)=>{let q=observe(mesh,i*5,u,10,{nWaves:2,bands:false});return{deg:q.deg,ratio:q.ratio,Teff:q.Teff,vrms:q.vRms,area:q.area/(Math.PI*mesh.st.rot.Req**2)}})}
  function spreadRatio(mesh,u=0,n=30){let x=0;for(let j=0;j<n;j++){let mu=(j+.5)/n;let q=observe(mesh,Math.acos(mu)*180/Math.PI,u,10,{nWaves:2,bands:false});x+=q.ratio/n;}return x;}
- const presets={sun:'Sun',richdwarf:'Metal-rich dwarf',subdwarf:'Metal-poor subdwarf',procyon:'Procyon A',sirius:'Sirius A',altair:'Altair',vega:'Vega',achernar:'Achernar',ostar:'25-solar-mass O star',subgiant:'Subgiant',redgiant:'Red giant',rrlyrae:'RR Lyrae',agb:'AGB',wolfrayet:'Wolf-Rayet'};
+ const presets={sun:'Sun',richdwarf:'Metal-rich dwarf',subdwarf:'Metal-poor subdwarf',procyon:'Procyon A',sirius:'Sirius A',altair:'Altair',vega:'Vega',achernar:'Achernar',ostar:'25-solar-mass O star',subgiant:'Subgiant',kic11026764:'KIC 11026764',redgiant:'Red giant',rrlyrae:'RR Lyrae',agb:'AGB',wolfrayet:'Wolf-Rayet'};
  const api={C,roche,interp,planck,surface,observe,inclinationSweep,spreadRatio,presets};if(typeof module!=='undefined'&&module.exports)module.exports=api;g.StellarObservatory=api;
 })(globalThis);
