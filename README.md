@@ -34,7 +34,7 @@ field.
 | KIC 11026764 | Kepler subgiant with measured radius and oscillations | full model |
 | RR Lyrae star | helium-burning core, metal-poor, in the instability strip | full model |
 | Wolf-Rayet star | stripped helium star with a dense wind | full model |
-| Red giant, AGB star | huge convective envelope | envelope on an inert core, brightness given |
+| Red giant (low on the branch, and luminous), AGB star | huge convective envelope | envelope on an inert core, brightness given |
 
 "Full model" means the four structure equations are solved from centre to surface with the
 composition profile you set. Nothing is evolved in time from birth: age is represented by the
@@ -132,8 +132,15 @@ corona.
   to 3 match with differences from −5 µHz at low frequency to +7 µHz at high frequency (root
   mean square 3.5 µHz). Without the grey atmosphere that the mode calculation adds above the
   photosphere the high frequencies were up to 31 µHz too high.
-- Red giant and AGB presets: radial modes only. Stars whose core gravity waves are too short for
-  the mesh get no non-radial modes, and the page says so.
+- Red giants: where gravity waves in the core give at most 40 dipole mixed modes per radial order,
+  the mesh is refined in the core and the mixed modes are computed in a window of about five
+  large separations around the frequency of maximum power. The "Red giant, low on the branch"
+  preset (1.3 Suns, 5.6 radii, 14 Suns bright) has about 8 per order, with a period spacing of
+  69 s; the measured spacing in comparable Kepler giants is around 80 s (from memory). Degrees 2
+  and 3 there, and all non-radial degrees in the luminous red giant (about 600 dipole mixed
+  modes per order), are computed as envelope modes only: the core is left out behind a wall at
+  the top of the gravity-wave cavity. The AGB preset has radial modes only. The cores of these
+  envelope models are inert and isothermal, so core-sensitive numbers are indicative.
 
 **Pulsation and winds**
 - RR Lyrae: period from the van Albada and Baker relation when the model lies in an approximate

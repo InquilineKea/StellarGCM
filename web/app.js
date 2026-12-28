@@ -14,6 +14,7 @@
     ['ostar', 'O star (25 Suns)', 'Large convective core, radiative envelope held up partly by radiation pressure, a fast line-driven wind.'],
     ['subgiant', 'Subgiant (1.15 Suns)', 'Hydrogen is exhausted in the core and burns in a shell around it; the envelope is swelling and its convection deepening.'],
     ['kic11026764', 'KIC 11026764 (Kepler subgiant)', 'A subgiant measured by Kepler: radius about 2.05 Suns, about 5,680 K, large separation 50.8 microhertz. The model\'s mass is chosen to match the radius.'],
+    ['lowrgb', 'Red giant, low on the branch', 'A 1.3 solar mass star early on the red giant branch (about 5.6 radii), like the red giants Kepler measured. Its dipole modes are mixed: sound waves in the envelope coupled to gravity waves in the core.'],
     ['redgiant', 'Red giant (1.1 Suns)', 'Envelope model: a small inert helium core, a hydrogen-burning shell and a convective envelope filling almost the whole star.'],
     ['rrlyrae', 'RR Lyrae star', 'Old metal-poor star burning helium in its core, inside the instability strip: it pulsates with a period near half a day.'],
     ['agb', 'AGB star', 'Envelope model: carbon-oxygen core, helium and hydrogen shells and a huge convective envelope that pulsates slowly and blows a dusty wind.'],
@@ -251,7 +252,7 @@
       g('Radial fundamental mode', se.fund ? per(se.fund) : 'not found') + g('Modes found (degree 0, 1, 2, 3)', nl.join(', ')) + '</table>';
     let note = ''; if (st.puls && se.fund) note += 'Pulsation period from the model\'s own fundamental mode: ' + fmt(1e6 / se.fund / 86400, 3) + ' days (fitted formula used for the animation: ' + fmt(st.puls.period, 3) + ' days). ';
     if (cur.key === 'sun') { const mm = solarMatch(se); if (mm) note += 'Against the Sun\'s measured frequencies (BiSON, white dots in the échelle diagram): ' + mm.n + ' modes matched, typical difference ' + fmt(mm.rms, 2) + ' µHz. '; }
-    if (se.warn.length) note += 'Not computed: ' + se.warn.join('; ') + '. '; if (cur.giant) note += 'Envelope model: radial modes only. ';
+    if (se.warn.length) note += 'Not computed: ' + se.warn.join('; ') + '. '; if (se.envOnly && se.envOnly.length) note += 'For degree ' + se.envOnly.join(', ') + ' only the envelope sound-wave modes are computed; in the real star each is split into about ' + se.envOnly.map((l) => fmt(se.mixPerOrder[l], 2)).join(', ') + ' mixed modes per radial order by gravity waves in the core. ';
     el.innerHTML = h + (note ? '<p class="note">' + note + '</p>' : '');
     // echelle diagram
     const dn = se.dnu || se.dnuAs, ser = [0, 1, 2, 3].map((l) => { const q = se.modes.filter((v) => v.l === l); return { x: q.map((v) => v.nu % dn), y: q.map((v) => v.nu), color: LCOL[l], dots: 2.6, label: 'degree ' + l }; }).filter((q) => q.x.length);
@@ -296,12 +297,12 @@
     const se = cur.seis, dg = $('mdeg'), keep = dg.value, have = se ? [0, 1, 2, 3].filter((l) => se.modes.some((q) => q.l === l)) : [];
     dg.innerHTML = '<option value="">none</option>' + have.map((l) => '<option value="' + l + '">' + (l ? 'degree ' + l + (l === 1 ? ' (two halves)' : l === 2 ? ' (four sectors or bands)' : '') : 'radial (whole star swells and shrinks)') + '</option>').join(''); dg.value = keep; if (dg.value !== keep) dg.value = '';
     const l = dg.value === '' ? -1 : +dg.value, show = l >= 0; $('mnl').hidden = !show; $('mml').hidden = !(l > 0); $('mhint').hidden = !show; if (!show) { view.modeSel = null; view.modeFn = null; drawMode(); return; }
-    const list = se.modes.filter((q) => q.l === l), mn = $('mn'), kn = mn.value; mn.innerHTML = list.map((q, i) => '<option value="' + i + '">' + (l === 0 || q.ng === 0 ? 'overtone ' + q.n : 'mixed mode') + ' · ' + fmt(q.nu, 4) + ' µHz · ' + per(q.nu) + '</option>').join('');
+    const list = se.modes.filter((q) => q.l === l), mn = $('mn'), kn = mn.value; mn.innerHTML = list.map((q, i) => '<option value="' + i + '">' + (q.env ? 'envelope mode ' + q.n : l === 0 || q.ng === 0 ? 'overtone ' + q.n : q.core > 0.8 ? 'mixed, mostly core' : 'mixed, reaches surface') + ' · ' + fmt(q.nu, 5) + ' µHz · ' + per(q.nu) + '</option>').join('');
     if (changed || !(kn in list)) { let b = 0; const t = se.numax < se.nuAc && l > 0 ? se.numax : list[0].nu; list.forEach((q, i) => { if (Math.abs(q.nu - t) < Math.abs(list[b].nu - t)) b = i; }); mn.value = b; } else mn.value = kn;
     const mm = $('mm'), km = mm.value; mm.innerHTML = ''; for (let m = -l; m <= l; m++) mm.innerHTML += '<option value="' + m + '">' + m + (m === 0 ? ' (bands, standing)' : m > 0 ? ' (runs with the rotation)' : ' (runs against the rotation)') + '</option>'; mm.value = changed || Math.abs(+km) > l || km === '' ? Math.min(l, 1) : km;
     pickMode();
   }
-  function pickMode() { const se = cur.seis, l = +$('mdeg').value, q = se && se.modes.filter((v) => v.l === l)[+$('mn').value]; if (!q || $('mdeg').value === '') return; view.modeSel = [l, l ? +$('mm').value : 0, q]; view.modeFn = null; modeReq = ++reqId; seisW.postMessage({ cmd: 'mode', id: modeReq, star: seisId, l, nu: q.nu }); drawMode(); }
+  function pickMode() { const se = cur.seis, l = +$('mdeg').value, q = se && se.modes.filter((v) => v.l === l)[+$('mn').value]; if (!q || $('mdeg').value === '') return; view.modeSel = [l, l ? +$('mm').value : 0, q]; view.modeFn = null; modeReq = ++reqId; seisW.postMessage({ cmd: 'mode', id: modeReq, star: seisId, l, nu: q.nu , env: q.env || 0 }); drawMode(); }
   function drawMode() {
     const cv = $('cmode'), f = view && view.modeFn, sel = view && view.modeSel, st = cur.star; if (!cv) return;
     if (!f || !sel || !st) { plot(cv, { series: [], x0: 0, x1: 1, y0: -1, y1: 1, xlabel: sel ? 'computing the mode…' : 'no mode chosen' }); $('modenote').textContent = sel ? 'Computing the mode…' : 'Pick an oscillation in the left panel to see how it moves the star at each depth.'; return; }

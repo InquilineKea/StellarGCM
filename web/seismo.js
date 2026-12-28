@@ -59,15 +59,17 @@
   }
   function det4(a) { const M = a.map((r) => r.slice()); let d = 1; for (let c = 0; c < 4; c++) { let p = c; for (let r = c + 1; r < 4; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r; if (M[p][c] === 0) return 0; if (p !== c) { [M[p], M[c]] = [M[c], M[p]]; d = -d; } d *= M[c][c];
     for (let r = c + 1; r < 4; r++) { const f = M[r][c] / M[c][c]; for (let k = c; k < 4; k++) M[r][k] -= f * M[c][k]; } } return d; }
-  function starts(m, l, w2) { const n = m.n; return [[1, m.c1[0] * w2 / l, 0, 0], [0, 0, 1, l], [1, 1, 0, 0], [0, 1, 1, -(l + 1)]]; }
-  function nonradial(m, l, w2, ifit) {
-    const s = starts(m, l, w2), v = [shoot(m, l, w2, 0, ifit, s[0]), shoot(m, l, w2, 0, ifit, s[1]), shoot(m, l, w2, m.n - 1, ifit, s[2]), shoot(m, l, w2, m.n - 1, ifit, s[3])];
+  // i0 > 0: the inner part is left out and the mode starts at node i0 with no in-and-out motion there (a wall). Used for luminous giants, whose
+  // envelope sound waves are cut off from the core by a thick layer where they cannot travel.
+  function starts(m, l, w2, i0) { return i0 ? [[0, 1, 0, 0], [0, 0, 1, l], [1, 1, 0, 0], [0, 1, 1, -(l + 1)]] : [[1, m.c1[0] * w2 / l, 0, 0], [0, 0, 1, l], [1, 1, 0, 0], [0, 1, 1, -(l + 1)]]; }
+  function nonradial(m, l, w2, ifit, i0) {
+    i0 = i0 || 0; const s = starts(m, l, w2, i0), v = [shoot(m, l, w2, i0, ifit, s[0]), shoot(m, l, w2, i0, ifit, s[1]), shoot(m, l, w2, m.n - 1, ifit, s[2]), shoot(m, l, w2, m.n - 1, ifit, s[3])];
     for (const q of v) { const nn = Math.hypot(q[0], q[1], q[2], q[3]) || 1; for (let k = 0; k < 4; k++) q[k] /= nn; }
     return det4([0, 1, 2, 3].map((r) => [v[0][r], v[1][r], -v[2][r], -v[3][r]]));
   }
-  function eigen(m, l, w2, ifit) { // the mode's displacement: y1 = xi_r / r, y2 = c1 w2 xi_h / r
-    const n = m.n, rec = []; for (let q = 0; q < 16; q++) rec.push(new Float64Array(n)); const s = starts(m, l, w2);
-    shoot(m, l, w2, 0, ifit, s[0], rec, 0); shoot(m, l, w2, 0, ifit, s[1], rec, 1); shoot(m, l, w2, n - 1, ifit, s[2], rec, 2); shoot(m, l, w2, n - 1, ifit, s[3], rec, 3);
+  function eigen(m, l, w2, ifit, i0) { // the mode's displacement: y1 = xi_r / r, y2 = c1 w2 xi_h / r
+    i0 = i0 || 0; const n = m.n, rec = []; for (let q = 0; q < 16; q++) rec.push(new Float64Array(n)); const s = starts(m, l, w2, i0);
+    shoot(m, l, w2, i0, ifit, s[0], rec, 0); shoot(m, l, w2, i0, ifit, s[1], rec, 1); shoot(m, l, w2, n - 1, ifit, s[2], rec, 2); shoot(m, l, w2, n - 1, ifit, s[3], rec, 3);
     // coefficients (1, b, c, d) with A + b B = c C + d D at the fitting point, by least squares
     const col = (k) => [0, 1, 2, 3].map((q) => rec[k * 4 + q][ifit]), sc = [0, 1, 2, 3].map((k) => Math.hypot(...col(k)) || 1), Av = col(0).map((v) => v / sc[0]), Mx = [col(1).map((v) => v / sc[1]), col(2).map((v) => -v / sc[2]), col(3).map((v) => -v / sc[3])];
     const N = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], b = [0, 0, 0]; for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) for (let q = 0; q < 4; q++) N[i][j] += Mx[i][q] * Mx[j][q]; for (let q = 0; q < 4; q++) b[i] -= Mx[i][q] * Av[q]; }
@@ -77,17 +79,33 @@
     let np = 0, ng = 0; for (let i = 1; i < n; i++) if (y1[i] * y1[i - 1] < 0) { if (y2[i] * (y1[i] - y1[i - 1]) < 0) np++; else ng++; } // Scuflaire's node count
     return { y1, y2, np, ng };
   }
+  // Gravity-wave cavity: the stable region with the largest integral of N / r. Returns that integral and the node range.
+  function cavity(m) { let best = 0, cur = 0, i0 = 0, bi = [0, 0]; const n = m.n; for (let i = 1; i < n; i++) { const ok = m.N2[i] > 0 && m.N2[i - 1] > 0 && m.x[i] < 0.98; if (ok) { if (!cur) i0 = i - 1; cur += 0.5 * (Math.sqrt(m.N2[i]) + Math.sqrt(m.N2[i - 1])) * (m.lx[i] - m.lx[i - 1]); } if (!ok || i === n - 1) { if (cur > best) { best = cur; bi = [i0, i - 1]; } cur = 0; } } return { best, bi }; }
+  const DENSE2 = 12; // the same limit for degrees 2 and 3, whose mixed modes are denser and barely visible in real stars
+  const DENSE = 40; // more mixed modes than this per radial order: only the envelope modes are computed
+  function density(m, l) { const cv = cavity(m), dPi = cv.best > 0 ? 2 * Math.PI * Math.PI / cv.best / Math.sqrt(l * (l + 1)) : 0, Ms = m.M / C.Msun, Rs = m.R / C.Rsun, numax = 3090e-6 * Ms / (Rs * Rs) / Math.sqrt(m.Teff / 5777); return dPi > 0 ? 1 / (2 * m.T) / (numax * numax * dPi) : 0; }
+  // Finer mesh in the core, so that gravity waves near the frequency of maximum power are resolved (at most 0.4 radians of phase per step).
+  // Only done where the mixed modes are few enough per radial order to be worth computing: subgiants and low-luminosity red giants.
+  function tune(m, lmax) {
+    lmax = lmax === undefined ? 3 : lmax; if (lmax < 1 || m.tuned) return m; const Ms = m.M / C.Msun, Rs = m.R / C.Rsun, numax = 3090e-6 * Ms / (Rs * Rs) / Math.sqrt(m.Teff / 5777), dnu = 1 / (2 * m.T);
+    let lt = 0; for (let l = 1; l <= lmax; l++) { const d = density(m, l); if (d > 1.5 && d <= (l === 1 ? DENSE : DENSE2)) lt = l; } if (!lt) return m;
+    const w = 2 * Math.PI * Math.max(numax - 3.2 * dnu, 0.6 * dnu), L = Math.sqrt(lt * (lt + 1)), n = m.n, sub = new Int32Array(n); let tot = n;
+    for (let i = 0; i < n - 1; i++) { const ph = m.N2[i] > 0 && m.x[i] < 0.98 ? L * Math.sqrt(Math.max(m.N2[i], m.N2[i + 1])) * (m.lx[i + 1] - m.lx[i]) / w : 0; sub[i] = Math.max(1, Math.min(200, Math.ceil(ph / 0.4))); tot += sub[i] - 1; }
+    if (tot === n || tot > 60000) return m;
+    const o = Object.assign({}, m), keys = ['x', 'lx', 'V', 'G1', 'U', 'c1', 'A', 'c', 'rho', 'N2', 'conv', 'tau']; for (const k of keys) o[k] = new Float64Array(tot);
+    let j = 0; for (let i = 0; i < n; i++) { const ns = i < n - 1 ? sub[i] : 1; for (let q = 0; q < ns; q++, j++) { const t = q / ns; for (const k of keys) o[k][j] = k === 'conv' ? m.conv[i] : k === 'rho' || k === 'c' ? Math.exp(Math.log(m[k][i]) + t * (i < n - 1 ? Math.log(m[k][i + 1] / m[k][i]) : 0)) : m[k][i] + t * (i < n - 1 ? m[k][i + 1] - m[k][i] : 0); o.x[j] = Math.exp(o.lx[j]); } }
+    o.n = tot; o.tuned = true; return o;
+  }
   function roots(fn, lo, hi, stepOf, max) { // sign changes of fn between lo and hi, refined by bisection
     const out = []; let a = lo, fa = fn(a); while (a < hi && out.length < max) { const b = Math.min(hi, a + stepOf(a)), fb = fn(b);
       if (fa * fb < 0) { let x0 = a, x1 = b, f0 = fa; for (let it = 0; it < 44; it++) { const xm = 0.5 * (x0 + x1), fm = fn(xm); if (f0 * fm <= 0) x1 = xm; else { x0 = xm; f0 = fm; } if (x1 - x0 < 1e-9 * xm) break; } out.push(0.5 * (x0 + x1)); }
       a = b; fa = fb; } return out; }
   // ---- everything for one star ---------------------------------------------------------------------------------------------------------
   function analyse(pr, opt) {
-    opt = opt || {}; const m = opt.mesh || prepare(pr, opt.noAtm), n = m.n, Ms = m.M / C.Msun, Rs = m.R / C.Rsun, out = { warn: [] };
+    opt = opt || {}; const m = opt.mesh || tune(prepare(pr, opt.noAtm), opt.lmax), n = m.n, Ms = m.M / C.Msun, Rs = m.R / C.Rsun, out = { warn: [] };
     out.dnuScal = 135.1 * Math.sqrt(Ms / (Rs * Rs * Rs)); out.numax = 3090 * Ms / (Rs * Rs) / Math.sqrt(m.Teff / 5777); out.T = m.T; out.dnuAs = MU / (2 * m.T); out.nuAc = m.nuAc * MU; out.nuDyn = m.nuDyn * MU;
-    // gravity-mode cavity: the stable region with the largest integral of N / r
-    { let best = 0, cur = 0, i0 = 0, bi = [0, 0], nmax = 0; for (let i = 1; i < n; i++) { const ok = m.N2[i] > 0 && m.N2[i - 1] > 0 && m.x[i] < 0.98; if (ok) { if (!cur) i0 = i - 1; cur += 0.5 * (Math.sqrt(m.N2[i]) + Math.sqrt(m.N2[i - 1])) * (m.lx[i] - m.lx[i - 1]); } if (!ok || i === n - 1) { if (cur > best) { best = cur; bi = [i0, i - 1]; } cur = 0; } }
-      for (let i = bi[0]; i <= bi[1]; i++) nmax = Math.max(nmax, Math.sqrt(Math.max(m.N2[i], 0))); out.dPi1 = best > 0 ? 2 * Math.PI * Math.PI / best / Math.SQRT2 : 0; out.gcav = [m.x[bi[0]], m.x[bi[1]]]; out.nBV = nmax / (2 * Math.PI) * MU; }
+    { const cv = cavity(m), bi = cv.bi; let nmax = 0; for (let i = bi[0]; i <= bi[1]; i++) nmax = Math.max(nmax, Math.sqrt(Math.max(m.N2[i], 0))); out.dPi1 = cv.best > 0 ? 2 * Math.PI * Math.PI / cv.best / Math.SQRT2 : 0; out.gcav = [m.x[bi[0]], m.x[bi[1]]]; out.nBV = nmax / (2 * Math.PI) * MU; m.iEnv = Math.min(bi[1] + 1, n - 3); }
+    out.mixPerOrder = [0, 0, 0, 0]; out.envOnly = [];
     // radial modes
     const fr = (nu) => radial(m, m.w2of(nu * 1e-6), null).D, hiNu = Math.min(out.nuAc, opt.hi || Math.max(1.9 * out.numax, 12 * out.dnuAs)), step = out.dnuAs / 24;
     const rad = roots(fr, Math.min(0.35 * out.nuDyn, 0.3 * out.dnuAs), hiNu, () => step, 45).map((nu) => ({ l: 0, nu, n: radial(m, m.w2of(nu * 1e-6), null).nodes + 1 }));
@@ -97,9 +115,13 @@
     let dl = 0; for (let i = 1; i < n; i++) if (m.N2[i] > 0 && m.x[i] < 0.98) dl = Math.max(dl, Math.sqrt(m.N2[i]) * (m.lx[i] - m.lx[i - 1]));
     out.kern = [];
     for (let l = 1; l <= lmax; l++) { const L = Math.sqrt(l * (l + 1)), res = L * dl / (2 * Math.PI * 0.8) * MU, lo2 = opt.lo || (lo < out.numax - 7 * out.dnuAs ? lo : Math.max(res, out.numax - 7 * out.dnuAs, 0.6 * out.dnuAs)); // res: lowest frequency whose gravity waves the mesh resolves
-      if (res > lo2 * 1.001 || lo2 >= hiNu) { out.warn.push('l=' + l + ': gravity waves in the core are too short for the mesh below ' + res.toFixed(0) + ' microhertz'); continue; }
-      const fn = (nu) => nonradial(m, l, m.w2of(nu * 1e-6), ifit), st = (nu) => Math.min(step, out.dPi1 > 0 ? nu * nu * 1e-6 * out.dPi1 / L / 8 : step);
-      for (const nu of roots(fn, lo2, hiNu, st, 60)) { const e = eigen(m, l, m.w2of(nu * 1e-6), ifit), nn = e.np - e.ng, mode = { l, nu, n: nn, np: e.np, ng: e.ng };
+      const dens = density(m, l), giantLike = dens > 3 && out.gcav[1] < 0.3; out.mixPerOrder[l] = dens; let i0 = 0, a = lo2, b = hiNu, max = 60;
+      if (giantLike && rad.length < 4) { if (l === 1) out.warn.push('non-radial modes: only ' + rad.length + ' radial overtones lie below the cut-off, too few for a regular pattern'); continue; }
+      if (giantLike && (dens > (l === 1 ? DENSE : DENSE2) || res > lo2 * 1.001)) { i0 = m.iEnv; out.envOnly.push(l); a = Math.max(0.6 * out.dnuAs, out.numax - 4.5 * out.dnuAs); b = Math.min(hiNu, out.numax + 4.5 * out.dnuAs); } // envelope modes only
+      else if (res > lo2 * 1.001 || lo2 >= hiNu) { out.warn.push('l=' + l + ': gravity waves in the core are too short for the mesh below ' + res.toFixed(0) + ' microhertz'); continue; }
+      else if (giantLike) { a = Math.max(lo2, out.numax - 2.6 * out.dnuAs); b = Math.min(hiNu, out.numax + 2.6 * out.dnuAs); max = 200; }
+      const jf = Math.max(ifit, i0 + 4), fn = (nu) => nonradial(m, l, m.w2of(nu * 1e-6), jf, i0), st = (nu) => i0 ? step : Math.min(step, out.dPi1 > 0 ? nu * nu * 1e-6 * out.dPi1 / L / 8 : step);
+      for (const nu of roots(fn, a, b, st, max)) { const e = eigen(m, l, m.w2of(nu * 1e-6), jf, i0), nn = e.np - e.ng, mode = { l, nu, n: nn, np: e.np, ng: e.ng }; if (i0) { mode.env = 1; mode.n = e.np; mode.ng = 0; }
         // inertia and rotational kernel pieces on a thinned mesh: rho x^2 (xi_r^2, xi_h^2, xi_r xi_h)
         const w2 = m.w2of(nu * 1e-6); let I = 0, Ic = 0; const ks = Math.max(1, Math.floor(n / 260)), kx = [], ka = [], kb = [], kc = [];
         for (let i = 0; i < n; i++) { const xr = e.y1[i] * m.x[i], xh = e.y2[i] * m.x[i] / (m.c1[i] * w2), q = m.rho[i] * m.x[i] * m.x[i], dx = i > 0 ? m.x[i] - m.x[i - 1] : m.x[0], v = q * (xr * xr + l * (l + 1) * xh * xh) * dx; I += v; if (m.x[i] < out.gcav[1] && out.gcav[1] < 0.9) Ic += v;
@@ -116,14 +138,14 @@
   }
   // One mode's displacement with depth, thinned: xr = radial displacement over its surface value, xh = horizontal likewise,
   // er = r sqrt(rho) xi_r scaled to a largest value of 1 (shows where the mode's energy sits), nodes = zeros of xi_r.
-  function modeShape(m, l, nu, xfit) {
+  function modeShape(m, l, nu, xfit, env) {
     const n = m.n, w2 = m.w2of(nu * 1e-6), xr = new Float64Array(n), xh = new Float64Array(n);
     if (l === 0) { const rec = { z: new Float64Array(n), p: new Float64Array(n) }; radial(m, w2, rec); for (let i = 0; i < n; i++) xr[i] = rec.z[i] * m.x[i]; }
-    else { let ifit = 0; while (ifit < n - 2 && m.x[ifit] < (xfit || 0.35)) ifit++; const e = eigen(m, l, w2, ifit); for (let i = 0; i < n; i++) { xr[i] = e.y1[i] * m.x[i]; xh[i] = e.y2[i] * m.x[i] / (m.c1[i] * w2); } }
+    else { let ifit = 0; while (ifit < n - 2 && m.x[ifit] < (xfit || 0.35)) ifit++; const i0 = env ? m.iEnv || 0 : 0; ifit = Math.max(ifit, i0 + 4); const e = eigen(m, l, w2, ifit, i0); for (let i = 0; i < n; i++) { xr[i] = e.y1[i] * m.x[i]; xh[i] = e.y2[i] * m.x[i] / (m.c1[i] * w2); } }
     const s = xr[n - 1] || 1, ks = Math.max(1, Math.floor(n / 500)), o = { x: [], xr: [], xh: [], er: [], nodes: 0 }; let em = 1e-300; for (let i = 1; i < n; i++) if (xr[i] * xr[i - 1] < 0) o.nodes++;
     for (let i = 0; i < n; i++) em = Math.max(em, Math.abs(m.x[i] * Math.sqrt(m.rho[i]) * xr[i]));
     for (let i = 0; i < n; i += ks) { o.x.push(m.x[i]); o.xr.push(xr[i] / s); o.xh.push(xh[i] / s); o.er.push(m.x[i] * Math.sqrt(m.rho[i]) * xr[i] / em); }
     return o;
   }
-  g.StarSeismo = { prepare, analyse, radial, nonradial, eigen, modeShape };
+  g.StarSeismo = { prepare, tune, density, analyse, radial, nonradial, eigen, modeShape };
 })(typeof self !== 'undefined' ? self : globalThis);
