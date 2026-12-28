@@ -21,7 +21,7 @@
     ['wolfrayet', 'Wolf-Rayet star (12 Suns)', 'A massive star stripped of its hydrogen: helium burning in a large convective core, and a dense fast wind.'],
   ];
   const SL = [
-    ['M', 'Mass (Suns)', 0.3, 40, true], ['L', 'Brightness (Suns)', 30, 12000, true], ['Z', 'Metals (mass fraction)', 0.0001, 0.06, true], ['Xs', 'Surface hydrogen', 0, 0.76, false], ['Xc', 'Core hydrogen left', 0, 0.76, false],
+    ['M', 'Mass (Suns)', 0.3, 40, true], ['L', 'Brightness (Suns)', 10, 12000, true], ['Z', 'Metals (mass fraction)', 0.0001, 0.06, true], ['Xs', 'Surface hydrogen', 0, 0.76, false], ['Xc', 'Core hydrogen left', 0, 0.76, false],
     ['qc', 'Burnt core (fraction of mass)', 0, 0.85, false], ['alpha', 'Convective mixing length', 1, 2.6, false], ['rot', 'Rotation (fraction of break-up)', 0, 0.97, false]];
   const FSL = [['alpha', 'Dynamo (alpha effect)', 0, 3, 1], ['lambda', 'Convective angular-momentum transport', 0, 3, 1], ['flow', 'Meridional flow', 0, 3, 1], ['fossil', 'Fossil field in radiative zones', 0, 3, 1], ['maxwell', 'Magnetic force on rotation', 0, 3, 1], ['speed', 'Speed of the flow model', 0.005, 1, 0.04]];
   const FIELDS = [['zones', 'Layers and tachoclines'], ['T', 'Temperature'], ['eps', 'Nuclear burning'], ['comp', 'Composition'], ['grad', 'Stable or convective'], ['vconv', 'Convective speed'], ['omega', 'Rotation rate'], ['B', 'Toroidal magnetic field'], ['A', 'Poloidal magnetic field']];
