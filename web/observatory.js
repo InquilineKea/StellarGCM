@@ -13,7 +13,7 @@ worker.onmessage=e=>{let m=e.data;if(m.id!==state.seq)return;if(!m.ok){$('state'
 worker.onerror=()=>{$('state').textContent='Model worker failed to load.'};
 function adopt(st,id){if(id!==state.seq)return;state.mesh=O.surface(st);state.lastLimb=null;state.check=null;$('download').disabled=false;$('state').textContent=name($('preset').value)+' · computed surface · '+state.mesh.points.length.toLocaleString()+' quadrature cells';$('probe').textContent='Select a visible point for a local temperature and velocity.';render()}
 function update(){cancelAnimationFrame(state.raf);state.raf=requestAnimationFrame(render)}
-function render(){if(!state.mesh)return;let u=+$('limb').value,deg=+$('incl').value,dist=clamp(+$('dist').value||10,.1,1000000);$('inclOut').textContent=deg+'°';$('limbOut').textContent=u.toFixed(2);state.obs=O.observe(state.mesh,deg,u,dist);
+function render(){if(!state.mesh)return;let u=+$('limb').value,deg=+$('incl').value,dist=clamp(+$('dist').value||10,.1,1000000);$('inclOut').textContent=deg+'°';$('limbOut').textContent=u.toFixed(2);state.obs=O.observe(state.mesh,deg,u,dist); let transitUrl='transit.html?'+($('preset').value==='current'?'current=1&star='+encodeURIComponent(saved.key):'star='+encodeURIComponent($('preset').value))+'&incl='+deg+'&limb='+u; $('transitLink').href=transitUrl; $('transitSecondary').href=transitUrl;
  if(state.lastLimb!==u){state.pole=O.observe(state.mesh,0,u);state.eq=O.observe(state.mesh,90,u);state.sweep=O.inclinationSweep(state.mesh,u);state.check=O.spreadRatio(state.mesh,u,18);state.lastLimb=u;}
  drawDisk();drawStats();drawSpectrum();drawVelocity();drawSweep();drawAudit();}
 const colors={blue:'#65c9ef',gold:'#f4c477',purple:'#c697f7',grey:'#8498ad'};

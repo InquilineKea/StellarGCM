@@ -295,3 +295,9 @@ structure approximation remain limited, especially for the Wolf-Rayet optically 
 
 Independent numerical checks (all 14 presets plus analytic spherical/blackbody limit):
 `node tools/test_observatory.js`.
+
+
+## Gravity-darkened stellar transit observatory
+
+[Open the transit observatory](https://inquilinekea.github.io/StellarGCM/web/transit.html?star=achernar).
+The interior simulator and synthetic observatory pass the currently solved model through same-tab session storage. The transit integrates the 440, 550, 800 nm and bolometric blocked fluxes and a constant-temperature reference over the same rotating Roche surface and grey limb law, so the matched comparison isolates the model's temperature-dependent brightness distribution. It also computes the Rossiter–McLaughlin first-moment proxy (remaining 550 nm continuum-weighted projected velocity minus the unobscured centroid). The path uses a straight chord with constant radius in units of R_eq, projected spin angle and offset. Large default k=0.16 is deliberately illustrative and can mean a stellar-sized opaque companion on a large star; the small-companion preset uses k=0.02. No companion luminosity or atmosphere is included. The adjustable high-resolution surface midpoint grid with 8 × 8 fractional coverage at occultor boundaries and lower-resolution comparison expose ingress/egress aliasing and small-feature numerical sensitivity; neither is a rigorous error bound. The lines represent monochromatic Planck radiance, not instrument filters or measured transits. For motivation: Barnes (2009), doi:10.1088/0004-637X/705/1/683; Ohta et al. (2005), doi:10.1086/428344. Test numerical limits with `node tools/test_transit.js`.

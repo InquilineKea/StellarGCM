@@ -1,0 +1,22 @@
+/* An opaque circular occultor on the solved Roche surface. CGS-derived weights, transit path in R_eq.
+   Rossiter–McLaughlin proxy is the first moment of a continuum-weighted velocity distribution:
+   not a spectroscopic estimator or a radiative-transfer model. */
+(function(g,factory){const api=factory(typeof module!=='undefined'&&module.exports?require('./observatory-core.js'):g.StellarObservatory);if(typeof module!=='undefined'&&module.exports)module.exports=api;g.StellarTransit=api})(globalThis,function(O) {
+'use strict';const C=O.C,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),D=Math.PI/180;
+function prepare(mesh,deg,u=.45){const st=mesh.st,i=deg*D,si=Math.sin(i),ci=Math.cos(i),R=st.rot.Req,rows=[],sums={bol:0,blue:0,ref:0,red:0,uniform:0,velocity:0};const temperatures=new Map(),radius=new Map();function project(t,ph){let r=radius.get(t);if(r===undefined){r=st.rot.Rp*O.roche(st.rot.w,t)/R;radius.set(t,r)}let sin=Math.sin(t);return [r*sin*Math.sin(ph),r*(-ci*sin*Math.cos(ph)+si*Math.cos(t))]}
+for(const p of mesh.points){const mu=p.nx*si+p.nz*ci;if(mu<=0)continue;let q=temperatures.get(p.T);if(!q){q=[C.sigma*p.T**4,O.planck(440,p.T),O.planck(550,p.T),O.planck(800,p.T)];temperatures.set(p.T,q)}const w=p.a*mu*(1-u+u*mu)/(1-u/3),px=p.y/R,py=(-ci*p.x+si*p.z)/R,v=st.rot.Omega*p.y*si/1e5,b=q[0]*w,blue=q[1]*w,ref=q[2]*w,red=q[3]*w;const ta=project(p.theta-p.dth/2,p.phi),tb=project(p.theta+p.dth/2,p.phi),pa=project(p.theta,p.phi-p.dph/2),pb=project(p.theta,p.phi+p.dph/2),hx1=(tb[0]-ta[0])/2,hy1=(tb[1]-ta[1])/2,hx2=(pb[0]-pa[0])/2,hy2=(pb[1]-pa[1])/2,bound=Math.hypot(Math.abs(hx1)+Math.abs(hx2),Math.abs(hy1)+Math.abs(hy2));rows.push({x:px,y:py,v,T:p.T,lat:p.lat,mu,theta:p.theta,phi:p.phi,dth:p.dth,dph:p.dph,bol:b,blue,ref,red,uniform:w,hx1,hy1,hx2,hy2,bound});sums.bol+=b;sums.blue+=blue;sums.ref+=ref;sums.red+=red;sums.uniform+=w;sums.velocity+=v*ref;}
+const point=key=>Float64Array.from(rows,p=>p[key]);return {rows,totals:sums,meanV:sums.velocity/sums.ref,deg,u,st,x:point('x'),y:point('y'),v:point('v'),T:point('T'),bol:point('bol'),blue:point('blue'),ref:point('ref'),red:point('red'),uniform:point('uniform'),hx1:point('hx1'),hy1:point('hy1'),hx2:point('hx2'),hy2:point('hy2'),bound:point('bound')};}
+function planet(s,impact,angle){const a=angle*D;return {x:s*Math.cos(a)-impact*Math.sin(a),y:s*Math.sin(a)+impact*Math.cos(a)};}
+function occult(d,s,impact,angle,r){let p=planet(s,impact,angle),r2=r*r,bol=0,blue=0,ref=0,red=0,uniform=0,vel=0,temp=0,n=0;
+if(r>0)for(let j=0;j<d.x.length;j++){let dx=d.x[j]-p.x,dy=d.y[j]-p.y,d2=dx*dx+dy*dy,outer=r+d.bound[j],inner=r-d.bound[j];if(d2>outer*outer)continue;let f=1;
+  // Approximate each midpoint cell's projected footprint by its local tangent
+  // parallelogram. Only boundary cells require the 8×8 fractional-coverage grid.
+  if(inner<0||d2>inner*inner){let hit=0;for(let a=0;a<8;a++){let u=(a+.5)/4-1,X=dx+u*d.hx1[j],Y=dy+u*d.hy1[j];for(let b=0;b<8;b++){let v=(b+.5)/4-1,x=X+v*d.hx2[j],y=Y+v*d.hy2[j];if(x*x+y*y<=r2)hit++;}}f=hit/64;if(!f)continue}
+  bol+=f*d.bol[j];blue+=f*d.blue[j];ref+=f*d.ref[j];red+=f*d.red[j];uniform+=f*d.uniform[j];vel+=f*d.ref[j]*d.v[j];temp+=f*d.T[j]*d.ref[j];n++;}
+const t=d.totals,remain=t.ref-ref,trapped=remain<=Math.abs(t.ref)*1e-12;
+const ratio=(x,y)=>clamp(x/y,0,1);
+return {s,...p,bol:ratio(bol,t.bol),blue:ratio(blue,t.blue),ref:ratio(ref,t.ref),red:ratio(red,t.red),uniform:ratio(uniform,t.uniform),rm:trapped?null:(t.velocity-vel)/remain-d.meanV,blockedT:ref>0?temp/ref:null,blockedV:ref>0?vel/ref:null,n};}
+function curve(d,impact,angle,r,n=161,span=1.4){return Array.from({length:n},(_,k)=>occult(d,-span+2*span*k/(n-1),impact,angle,r));}
+function diagnostics(fine,coarse){if(fine.length!==coarse.length)throw Error('Mismatched sampled chords');let depth=0,rm=0,asym=0,chromatic=0,contrast=0,peak=0,rmMax=0;for(let k=0;k<fine.length;k++){const a=fine[k],b=coarse[k],mirror=fine[fine.length-1-k];depth=Math.max(depth,Math.abs(a.ref-b.ref));if(a.rm!==null&&b.rm!==null)rm=Math.max(rm,Math.abs(a.rm-b.rm));asym=Math.max(asym,Math.abs(a.ref-mirror.ref));chromatic=Math.max(chromatic,Math.abs(a.blue-a.red));contrast=Math.max(contrast,Math.abs(a.ref-a.uniform));peak=Math.max(peak,a.ref);if(a.rm!==null)rmMax=Math.max(rmMax,Math.abs(a.rm));}return {depthErrorPpm:depth*1e6,rmErrorMS:rm*1000,asymmetryPpm:asym*1e6,chromaticPpm:chromatic*1e6,gravityDarkeningPpm:contrast*1e6,peakDepthPpm:peak*1e6,rmMaxMS:rmMax*1000};}
+return {prepare,planet,occult,curve,diagnostics};
+});
