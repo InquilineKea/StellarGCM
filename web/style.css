@@ -25,3 +25,5 @@ table { width: 100%; border-collapse: collapse; } td, th { padding: 2px 4px; tex
 #legend { margin-top: 6px; } #legend div { margin: 2px 0; } #legend .bar { height: 10px; border-radius: 2px; margin: 3px 0; }
 .note { color: #9aa4b8; font-size: 11px; margin: 3px 0; }
 @media (max-width: 1000px) { main { grid-template-columns: 1fr; height: auto; } #mid { height: 70vh; } #left, #right { border: 0; } }
+
+@media(max-width:650px){header{height:auto;flex-wrap:wrap;gap:6px 12px;align-items:center}header .grow{display:none}#status{order:3;width:100%}#mid{height:60vh}}

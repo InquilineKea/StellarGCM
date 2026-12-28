@@ -49,7 +49,7 @@
   function startFlow() { snap = null; flowInfo = null; bfly.reset(); act.reset(); slope.reset(); gen++; flow.postMessage({ cmd: 'init', gen, star: cur.star, params: fpar }); flow.postMessage({ cmd: 'run', run: running }); }
 
   // ---- star selection and solving -------------------------------------------------------------------------------------------------
-  function adopt(m, key) { cur.p = m.p; cur.u = m.u; cur.giant = m.giant; cur.star = m.star; if (key) cur.key = key; const n = m.star.L.length; cur.Lgiant = m.star.L[n - 1] / Lsun; syncSliders(); refreshStar(); startFlow(); }
+  function adopt(m, key) { cur.p = m.p; cur.u = m.u; cur.giant = m.giant; cur.star = m.star; if (key) cur.key = key; try { sessionStorage.setItem('stellar-observatory-model-v1', JSON.stringify({ key: cur.key || 'sun', star: { M: m.star.M, L: m.star.L.at(-1), rot: m.star.rot } })); } catch(e) {} $('observe').href = 'observatory.html?current=1&star=' + encodeURIComponent(cur.key || 'sun'); const n = m.star.L.length; cur.Lgiant = m.star.L[n - 1] / Lsun; syncSliders(); refreshStar(); startFlow(); }
   async function pick(key) {
     $('status').textContent = 'loading…'; const d = self.PRESET_DATA[key]; if (!cache[key]) cache[key] = await ask({ cmd: 'load', p: d.p, u: d.u, giant: d.giant });
     adopt(cache[key], key); $('blurb').textContent = PRESETS.find((q) => q[0] === key)[2]; $('status').textContent = 'ready';
