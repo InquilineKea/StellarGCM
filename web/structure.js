@@ -15,14 +15,16 @@
     for (let i = 0; i < n; i++) { let a = 0, b = 0; for (let s = 0; s < 6; s++) { a += B5[s] * k[s][i]; b += B4[s] * k[s][i]; } yo[i] = y[i] + h * a; const e = Math.abs(h * (a - b)) / ye[i]; if (e > err) err = e; }
     return err;
   }
+  let FINE = 0; // when set, the largest step (in ln r and ln P) for a finely sampled profile
   function integrate(f, x0, y0, h0, scale, done, rec, tol, maxStep) {
+    if (FINE) maxStep = Math.min(maxStep, FINE);
     // steps until done(x, y) > 0, then shortens the last step so that done = 0. rec(x, y) is called at each accepted point.
     const n = y0.length, k = []; for (let s = 0; s < 6; s++) k.push(new Float64Array(n));
     let x = x0, y = Float64Array.from(y0), yo = new Float64Array(n), h = h0, steps = 0;
     for (let i = 0; i < n; i++) if (!isFinite(y[i])) return null;
     if (!isFinite(x)) return null;
     if (rec) rec(x, y);
-    while (steps++ < 2500) {
+    while (steps++ < (FINE ? 9000 : 2500)) {
       if (h > maxStep) h = maxStep;
       const err = rkStep(f, x, y, h, k, yo, scale);
       if (!(err < 1e300)) { h *= 0.25; if (h < 1e-12) return null; continue; }
@@ -121,11 +123,11 @@
       }
       return nF < 2e-4 ? { u, it, err: nF } : null;
     }
-    function profile(u, np) { // the converged model as arrays from centre to surface
-      const L = Math.exp(u[3]), R = Math.exp(u[2]), pts = [], pin = [];
+    function profile(u, fine) { // the converged model as arrays from centre to surface; fine: largest step, for a finely sampled profile
+      const L = Math.exp(u[3]), R = Math.exp(u[2]), pts = [], pin = []; FINE = fine || 0;
       outward(Math.exp(u[0]), Math.exp(u[1]), (x, y) => { const o = {}; point(Math.exp(x), Math.exp(y[1]), y[2], Math.exp(y[0]), Math.exp(y[3]), o); pts.push(o); }, L);
       inward(R, L, (x, y) => { const o = {}; point(Math.exp(y[0]), M - Math.exp(y[1]), y[2], Math.exp(x), Math.exp(y[3]), o); pin.push(o); });
-      pin.reverse(); pin.shift(); const all = pts.concat(pin);
+      FINE = 0; pin.reverse(); pin.shift(); const all = pts.concat(pin);
       return { M, R, L, Teff: Math.pow(L / (PI4 * R * R * C.sigma), 0.25), Pc: Math.exp(u[0]), Tc: Math.exp(u[1]), rhoc: all[0].rho, pts: all, u };
     }
     // Envelope model for giants: the luminosity is given. The radius is chosen so that the envelope, integrated inward, meets an inert

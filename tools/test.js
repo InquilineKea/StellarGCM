@@ -1,5 +1,5 @@
 // Regression checks on the presets: node tools/test.js. Ranges are loose; they catch breakage, they are not a validation against observations.
-const W = __dirname + '/../web/'; for (const f of ['opacity-data', 'physics', 'structure', 'models', 'presets-data', 'dynamics']) require(W + f + '.js');
+const W = __dirname + '/../web/'; for (const f of ['opacity-data', 'physics', 'structure', 'models', 'presets-data', 'dynamics', 'seismo', 'seismo-data']) require(W + f + '.js');
 const SM = globalThis.StarModels, PD = globalThis.PRESET_DATA, C = globalThis.StarPhys.C;
 // [radius range (Suns), brightness range (Suns), surface temperature range (K), innermost zone convective?]
 const EXPECT = { sun: [[0.95, 1.1], [0.9, 1.15], [5600, 5900], false], richdwarf: [[0.6, 1.2], [0.2, 1.2], [4300, 6000], false], subdwarf: [[0.4, 1.1], [0.1, 1.5], [4800, 7000], false],
@@ -22,4 +22,7 @@ const s = SM.analyse(SM.star(SM.withOmega(PD.sun.p, PD.sun.u)).profile(PD.sun.u)
 if (!(base > 0.68 && base < 0.76)) fail('sun', 'convection zone base ' + base);
 const rr = SM.analyse(SM.star(SM.withOmega(PD.rrlyrae.p, PD.rrlyrae.u)).profile(PD.rrlyrae.u), PD.rrlyrae.p, false);
 console.log('sun convection zone base', base.toFixed(3), '| rrlyrae pulsation', JSON.stringify(rr.puls || rr.pulsation || null).slice(0, 120));
+{ const sp = SM.star(SM.withOmega(PD.sun.p, PD.sun.u)).profile(PD.sun.u, 0.012), se = globalThis.StarSeismo.analyse(sp, { lmax: 2 }); let q = 0, c = 0; // solar frequencies against BiSON
+  for (const [n, ...f] of globalThis.SOLAR_MODES) f.forEach((obs, l) => { const md = se.modes.find(v => v.l === l && v.n === n); if (obs && md) { q += (md.nu - obs) ** 2; c++; } });
+  const rms = Math.sqrt(q / Math.max(c, 1)); console.log('sun modes matched', c, 'rms difference', rms.toFixed(1), 'uHz, large separation', se.dnu.toFixed(1), 'small separation', se.d02.toFixed(2)); if (c < 55 || rms > 25 || !(se.d02 > 6 && se.d02 < 12)) fail('sun', 'oscillation frequencies'); }
 console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0);

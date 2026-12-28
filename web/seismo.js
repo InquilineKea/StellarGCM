@@ -1,0 +1,109 @@
+// Asteroseismology of the structure model: linear adiabatic oscillations.
+//   Radial modes: the exact second-order equations in zeta = xi_r / r and p = dP/P (Lagrangian),
+//       x dzeta/dx = -3 zeta - p / Gamma1,   x dp/dx = V [p + (4 + c1 w2) zeta],
+//       regular at the centre, p = 0 at the surface.
+//   Non-radial modes: the fourth-order equations in Dziembowski's variables y1..y4 (Unno et al. 1989), no Cowling approximation,
+//       x y1' = (Vg - 3) y1 + (L2 / (c1 w2) - Vg) y2 + Vg y3,   x y2' = (c1 w2 - A) y1 + (A - U + 1) y2 - A y3,
+//       x y3' = (1 - U) y3 + y4,                                 x y4' = U A y1 + U Vg y2 + (L2 - U Vg) y3 - U y4,
+//       two regular solutions from the centre and two from the surface (y1 - y2 + y3 = 0, (l + 1) y3 + y4 = 0) matched at a fitting point.
+//   V = G m rho / (r P), Vg = V / Gamma1, U = 4 pi rho r^3 / m, c1 = (r/R)^3 M / m, A = r N^2 / g, w2 = (2 pi nu)^2 R^3 / (G M), L2 = l (l + 1).
+// The surface condition is applied at the photosphere, with no atmosphere above it, so high frequencies carry a "surface effect".
+(function (g) {
+  'use strict';
+  const S = g.StarPhys, C = S.C, MU = 1e6;
+  function prepare(pr) {
+    const p0 = pr.pts, R = pr.R, M = pr.M, p = []; for (const q of p0) if (!p.length || q.r > p[p.length - 1].r * (1 + 1e-9)) p.push(q);
+    const n = p.length, f = () => new Float64Array(n), o = { n, R, M, x: f(), lx: f(), V: f(), G1: f(), U: f(), c1: f(), A: f(), c: f(), rho: f(), N2: f(), conv: f() }, e = {}, eps = 1e-4;
+    const rhoAt = (q, c) => { S.eos(q.P, q.T, c.X, c.Y, c.Z + c.co, (c.Z * 15.5 + c.co * 13.7) / (c.Z + c.co + 1e-30), e, q.rho); return e.rho; };
+    for (let i = 0; i < n; i++) { const q = p[i]; S.eos(q.P * (1 + eps), q.T, q.X, q.Y, q.Z + q.co, (q.Z * 15.5 + q.co * 13.7) / (q.Z + q.co + 1e-30), e, q.rho);
+      const al = Math.log(e.rho / q.rho) / Math.log(1 + eps), G1 = 1 / Math.max(al - q.delta * q.gradAd, 0.3);
+      o.x[i] = q.r / R; o.lx[i] = Math.log(o.x[i]); o.V[i] = C.G * q.m * q.rho / (q.r * q.P); o.G1[i] = G1; o.U[i] = 4 * Math.PI * q.rho * q.r * q.r * q.r / q.m; o.c1[i] = Math.pow(q.r / R, 3) * M / q.m;
+      o.c[i] = Math.sqrt(G1 * q.P / q.rho); o.rho[i] = q.rho; o.conv[i] = q.conv ? 1 : 0; o.A[i] = o.V[i] * q.delta * (q.gradAd - q.grad); }
+    for (let i = 1; i < n - 1; i++) { const a = p[i - 1], b = p[i + 1], q = p[i]; if (a.X !== b.X || a.Y !== b.Y || a.co !== b.co) o.A[i] -= Math.log(rhoAt(q, b) / rhoAt(q, a)) / (o.lx[i + 1] - o.lx[i - 1]); } // composition gradient
+    for (let i = 0; i < n; i++) o.N2[i] = o.A[i] * C.G * p[i].m / Math.pow(p[i].r, 3);
+    o.nuDyn = Math.sqrt(C.G * M / (R * R * R)) / (2 * Math.PI); o.w2of = (nu) => Math.pow(nu / o.nuDyn, 2);
+    let tau = 0; const t = f(); for (let i = 1; i < n; i++) { tau += (p[i].r - p[i - 1].r) * 0.5 * (1 / o.c[i] + 1 / o.c[i - 1]); t[i] = tau; } o.tau = t; o.T = tau + p[0].r / o.c[0];
+    const q = p[n - 1]; o.nuAc = o.c[n - 1] * q.rho * q.g / (4 * Math.PI * q.P); o.Teff = pr.Teff; o.L = pr.L;
+    return o;
+  }
+  // ---- radial modes -----------------------------------------------------------------------------------------------------------------
+  function radial(m, w2, rec) {
+    const n = m.n; let z = 1, p = -3 * m.G1[0], nodes = 0; if (rec) { rec.z[0] = z; rec.p[0] = p; }
+    for (let i = 0; i < n - 1; i++) { const h = m.lx[i + 1] - m.lx[i], V0 = m.V[i], V1 = m.V[i + 1], Vm = 0.5 * (V0 + V1), g0 = 1 / m.G1[i], g1 = 1 / m.G1[i + 1], gm = 0.5 * (g0 + g1), a0 = 4 + m.c1[i] * w2, a1 = 4 + m.c1[i + 1] * w2, am = 0.5 * (a0 + a1);
+      const k1z = -3 * z - p * g0, k1p = V0 * (p + a0 * z), z2 = z + 0.5 * h * k1z, p2 = p + 0.5 * h * k1p, k2z = -3 * z2 - p2 * gm, k2p = Vm * (p2 + am * z2), z3 = z + 0.5 * h * k2z, p3 = p + 0.5 * h * k2p, k3z = -3 * z3 - p3 * gm, k3p = Vm * (p3 + am * z3),
+        z4 = z + h * k3z, p4 = p + h * k3p, k4z = -3 * z4 - p4 * g1, k4p = V1 * (p4 + a1 * z4), zn = z + h / 6 * (k1z + 2 * k2z + 2 * k3z + k4z); p += h / 6 * (k1p + 2 * k2p + 2 * k3p + k4p); if (zn * z < 0) nodes++; z = zn;
+      if (rec) { rec.z[i + 1] = z; rec.p[i + 1] = p; } const s = Math.abs(z) + Math.abs(p); if (s > 1e100 && !rec) { z /= s; p /= s; } }
+    return { D: p / Math.hypot(z, p), nodes }; // dP = 0 at the photosphere, the same condition as the non-radial modes
+  }
+  // ---- non-radial modes ------------------------------------------------------------------------------------------------------------------
+  const der = (m, i, t, l2, w2, y, d, o) => { // coefficients at node i (t = 0) or midway to i + 1 (t = 0.5)
+    const j = t ? i + 1 : i, w = t ? 0.5 : 0, V = m.V[i] + w * (m.V[j] - m.V[i]), Vg = V / (m.G1[i] + w * (m.G1[j] - m.G1[i])), U = m.U[i] + w * (m.U[j] - m.U[i]), cw = (m.c1[i] + w * (m.c1[j] - m.c1[i])) * w2, A = m.A[i] + w * (m.A[j] - m.A[i]);
+    d[o] = (Vg - 3) * y[0] + (l2 / cw - Vg) * y[1] + Vg * y[2]; d[o + 1] = (cw - A) * y[0] + (A - U + 1) * y[1] - A * y[2]; d[o + 2] = (1 - U) * y[2] + y[3]; d[o + 3] = U * A * y[0] + U * Vg * y[1] + (l2 - U * Vg) * y[2] - U * y[3]; };
+  const K = new Float64Array(16), Y = new Float64Array(4), T = new Float64Array(4);
+  function shoot(m, l, w2, i0, i1, y0, rec, col) { // RK4 along the mesh from node i0 to node i1 (either direction)
+    const l2 = l * (l + 1), dir = i1 > i0 ? 1 : -1; Y.set(y0); if (rec) for (let q = 0; q < 4; q++) rec[col * 4 + q][i0] = Y[q];
+    for (let i = i0; i !== i1; i += dir) { const a = dir > 0 ? i : i - 1, h = (m.lx[a + 1] - m.lx[a]) * dir; // interval between nodes a and a + 1
+      der(m, dir > 0 ? a : a + 1, 0, l2, w2, Y, K, 0); for (let q = 0; q < 4; q++) T[q] = Y[q] + 0.5 * h * K[q]; der(m, a, 0.5, l2, w2, T, K, 4); for (let q = 0; q < 4; q++) T[q] = Y[q] + 0.5 * h * K[4 + q]; der(m, a, 0.5, l2, w2, T, K, 8);
+      for (let q = 0; q < 4; q++) T[q] = Y[q] + h * K[8 + q]; der(m, dir > 0 ? a + 1 : a, 0, l2, w2, T, K, 12); for (let q = 0; q < 4; q++) Y[q] += h / 6 * (K[q] + 2 * K[4 + q] + 2 * K[8 + q] + K[12 + q]);
+      if (rec) for (let q = 0; q < 4; q++) rec[col * 4 + q][i + dir] = Y[q]; else { const s = Math.abs(Y[0]) + Math.abs(Y[1]) + Math.abs(Y[2]) + Math.abs(Y[3]); if (s > 1e60) for (let q = 0; q < 4; q++) Y[q] /= s; } }
+    return Float64Array.from(Y);
+  }
+  function det4(a) { const M = a.map((r) => r.slice()); let d = 1; for (let c = 0; c < 4; c++) { let p = c; for (let r = c + 1; r < 4; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r; if (M[p][c] === 0) return 0; if (p !== c) { [M[p], M[c]] = [M[c], M[p]]; d = -d; } d *= M[c][c];
+    for (let r = c + 1; r < 4; r++) { const f = M[r][c] / M[c][c]; for (let k = c; k < 4; k++) M[r][k] -= f * M[c][k]; } } return d; }
+  function starts(m, l, w2) { const n = m.n; return [[1, m.c1[0] * w2 / l, 0, 0], [0, 0, 1, l], [1, 1, 0, 0], [0, 1, 1, -(l + 1)]]; }
+  function nonradial(m, l, w2, ifit) {
+    const s = starts(m, l, w2), v = [shoot(m, l, w2, 0, ifit, s[0]), shoot(m, l, w2, 0, ifit, s[1]), shoot(m, l, w2, m.n - 1, ifit, s[2]), shoot(m, l, w2, m.n - 1, ifit, s[3])];
+    for (const q of v) { const nn = Math.hypot(q[0], q[1], q[2], q[3]) || 1; for (let k = 0; k < 4; k++) q[k] /= nn; }
+    return det4([0, 1, 2, 3].map((r) => [v[0][r], v[1][r], -v[2][r], -v[3][r]]));
+  }
+  function eigen(m, l, w2, ifit) { // the mode's displacement: y1 = xi_r / r, y2 = c1 w2 xi_h / r
+    const n = m.n, rec = []; for (let q = 0; q < 16; q++) rec.push(new Float64Array(n)); const s = starts(m, l, w2);
+    shoot(m, l, w2, 0, ifit, s[0], rec, 0); shoot(m, l, w2, 0, ifit, s[1], rec, 1); shoot(m, l, w2, n - 1, ifit, s[2], rec, 2); shoot(m, l, w2, n - 1, ifit, s[3], rec, 3);
+    // coefficients (1, b, c, d) with A + b B = c C + d D at the fitting point, by least squares
+    const col = (k) => [0, 1, 2, 3].map((q) => rec[k * 4 + q][ifit]), sc = [0, 1, 2, 3].map((k) => Math.hypot(...col(k)) || 1), Av = col(0).map((v) => v / sc[0]), Mx = [col(1).map((v) => v / sc[1]), col(2).map((v) => -v / sc[2]), col(3).map((v) => -v / sc[3])];
+    const N = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], b = [0, 0, 0]; for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) for (let q = 0; q < 4; q++) N[i][j] += Mx[i][q] * Mx[j][q]; for (let q = 0; q < 4; q++) b[i] -= Mx[i][q] * Av[q]; }
+    const d3 = (a) => a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]), D = d3(N) || 1e-300;
+    const sol = [0, 1, 2].map((k) => d3(N.map((r, i) => r.map((v, j) => j === k ? b[i] : v))) / D), cf = [1 / sc[0], sol[0] / sc[1], sol[1] / sc[2], sol[2] / sc[3]];
+    const y1 = new Float64Array(n), y2 = new Float64Array(n); for (let i = 0; i < n; i++) { const a = i <= ifit ? 0 : 2; y1[i] = cf[a] * rec[a * 4][i] + cf[a + 1] * rec[(a + 1) * 4][i]; y2[i] = cf[a] * rec[a * 4 + 1][i] + cf[a + 1] * rec[(a + 1) * 4 + 1][i]; }
+    let np = 0, ng = 0; for (let i = 1; i < n; i++) if (y1[i] * y1[i - 1] < 0) { if (y2[i] * (y1[i] - y1[i - 1]) < 0) np++; else ng++; } // Scuflaire's node count
+    return { y1, y2, np, ng };
+  }
+  function roots(fn, lo, hi, stepOf, max) { // sign changes of fn between lo and hi, refined by bisection
+    const out = []; let a = lo, fa = fn(a); while (a < hi && out.length < max) { const b = Math.min(hi, a + stepOf(a)), fb = fn(b);
+      if (fa * fb < 0) { let x0 = a, x1 = b, f0 = fa; for (let it = 0; it < 44; it++) { const xm = 0.5 * (x0 + x1), fm = fn(xm); if (f0 * fm <= 0) x1 = xm; else { x0 = xm; f0 = fm; } if (x1 - x0 < 1e-9 * xm) break; } out.push(0.5 * (x0 + x1)); }
+      a = b; fa = fb; } return out; }
+  // ---- everything for one star ---------------------------------------------------------------------------------------------------------
+  function analyse(pr, opt) {
+    opt = opt || {}; const m = prepare(pr), n = m.n, Ms = m.M / C.Msun, Rs = m.R / C.Rsun, out = { warn: [] };
+    out.dnuScal = 135.1 * Math.sqrt(Ms / (Rs * Rs * Rs)); out.numax = 3090 * Ms / (Rs * Rs) / Math.sqrt(m.Teff / 5777); out.T = m.T; out.dnuAs = MU / (2 * m.T); out.nuAc = m.nuAc * MU; out.nuDyn = m.nuDyn * MU;
+    // gravity-mode cavity: the stable region with the largest integral of N / r
+    { let best = 0, cur = 0, i0 = 0, bi = [0, 0], nmax = 0; for (let i = 1; i < n; i++) { const ok = m.N2[i] > 0 && m.N2[i - 1] > 0 && m.x[i] < 0.98; if (ok) { if (!cur) i0 = i - 1; cur += 0.5 * (Math.sqrt(m.N2[i]) + Math.sqrt(m.N2[i - 1])) * (m.lx[i] - m.lx[i - 1]); } if (!ok || i === n - 1) { if (cur > best) { best = cur; bi = [i0, i - 1]; } cur = 0; } }
+      for (let i = bi[0]; i <= bi[1]; i++) nmax = Math.max(nmax, Math.sqrt(Math.max(m.N2[i], 0))); out.dPi1 = best > 0 ? 2 * Math.PI * Math.PI / best / Math.SQRT2 : 0; out.gcav = [m.x[bi[0]], m.x[bi[1]]]; out.nBV = nmax / (2 * Math.PI) * MU; }
+    // radial modes
+    const fr = (nu) => radial(m, m.w2of(nu * 1e-6), null).D, hiNu = Math.min(out.nuAc, opt.hi || Math.max(1.9 * out.numax, 12 * out.dnuAs)), step = out.dnuAs / 24;
+    const rad = roots(fr, Math.min(0.35 * out.nuDyn, 0.3 * out.dnuAs), hiNu, () => step, 45).map((nu) => ({ l: 0, nu, n: radial(m, m.w2of(nu * 1e-6), null).nodes + 1 }));
+    out.modes = rad.slice(); out.fund = rad.length ? rad[0].nu : 0;
+    // non-radial modes, where the mesh resolves the gravity waves
+    const ifit = (() => { let i = 0; while (i < n - 2 && m.x[i] < (opt.xfit || 0.35)) i++; return i; })(), lmax = opt.lmax === undefined ? 3 : opt.lmax, nl = Math.max(out.nBV * 1.05, 0.5 * out.dnuAs), lo = Math.max(nl, opt.lo || 0);
+    let dl = 0; for (let i = 1; i < n; i++) if (m.N2[i] > 0 && m.x[i] < 0.98) dl = Math.max(dl, Math.sqrt(m.N2[i]) * (m.lx[i] - m.lx[i - 1]));
+    out.kern = [];
+    for (let l = 1; l <= lmax; l++) { const L = Math.sqrt(l * (l + 1)), res = L * dl / (2 * Math.PI * 0.8) * MU, lo2 = opt.lo || (lo < out.numax - 7 * out.dnuAs ? lo : Math.max(res, out.numax - 7 * out.dnuAs, 0.6 * out.dnuAs)); // res: lowest frequency whose gravity waves the mesh resolves
+      if (res > lo2 * 1.001 || lo2 >= hiNu) { out.warn.push('l=' + l + ': gravity waves in the core are too short for the mesh below ' + res.toFixed(0) + ' microhertz'); continue; }
+      const fn = (nu) => nonradial(m, l, m.w2of(nu * 1e-6), ifit), st = (nu) => Math.min(step, out.dPi1 > 0 ? nu * nu * 1e-6 * out.dPi1 / L / 8 : step);
+      for (const nu of roots(fn, lo2, hiNu, st, 60)) { const e = eigen(m, l, m.w2of(nu * 1e-6), ifit), nn = e.np - e.ng, mode = { l, nu, n: nn, np: e.np, ng: e.ng };
+        // inertia and rotational kernel pieces on a thinned mesh: rho x^2 (xi_r^2, xi_h^2, xi_r xi_h)
+        const w2 = m.w2of(nu * 1e-6); let I = 0, Ic = 0; const ks = Math.max(1, Math.floor(n / 260)), kx = [], ka = [], kb = [], kc = [];
+        for (let i = 0; i < n; i++) { const xr = e.y1[i] * m.x[i], xh = e.y2[i] * m.x[i] / (m.c1[i] * w2), q = m.rho[i] * m.x[i] * m.x[i], dx = i > 0 ? m.x[i] - m.x[i - 1] : m.x[0], v = q * (xr * xr + l * (l + 1) * xh * xh) * dx; I += v; if (m.x[i] < out.gcav[1] && out.gcav[1] < 0.9) Ic += v;
+          if (i % ks === 0 || i === n - 1) { kx.push(m.x[i]); ka.push(q * xr * xr); kb.push(q * xh * xh); kc.push(q * xr * xh); } }
+        const xs = e.y1[n - 1], hs = e.y2[n - 1] / w2; mode.inertia = I / (xs * xs + l * (l + 1) * hs * hs) * 4 * Math.PI * C.Rsun ** 0 / (m.M / (m.R ** 3)); mode.core = Ic / I;
+        if (Math.abs(nu - out.numax) < 3.2 * out.dnuAs || opt.allKern) out.kern.push({ l, n: mode.n, nu, x: Float32Array.from(kx), a: Float32Array.from(ka), b: Float32Array.from(kb), c: Float32Array.from(kc) });
+        out.modes.push(mode); } }
+    // observed-style separations near the frequency of maximum power
+    { const near = rad.filter((q) => Math.abs(q.nu - out.numax) < 4.5 * out.dnuAs); if (near.length >= 3) out.dnu = (near[near.length - 1].nu - near[0].nu) / (near.length - 1); else if (rad.length >= 3) out.dnu = (rad[rad.length - 1].nu - rad[0].nu) / (rad.length - 1); else out.dnu = 0;
+      const l2 = out.modes.filter((q) => q.l === 2); let s = 0, c = 0; for (const a of near) { let b = null; for (const q of l2) if (q.nu < a.nu && a.nu - q.nu < 0.4 * out.dnuAs && (!b || q.nu > b.nu)) b = q; if (b) { s += a.nu - b.nu; c++; } } out.d02 = c ? s / c : 0; }
+    // profiles for the page, thinned
+    { const ks = Math.max(1, Math.floor(n / 400)), x = [], c = [], N = [], G = []; for (let i = 0; i < n; i += ks) { x.push(m.x[i]); c.push(m.c[i] / 1e5); N.push(Math.sqrt(Math.max(m.N2[i], 0)) / (2 * Math.PI) * MU); G.push(m.G1[i]); } out.prof = { x, c, N, G1: G }; }
+    return out;
+  }
+  g.StarSeismo = { prepare, analyse, radial, nonradial, eigen };
+})(typeof self !== 'undefined' ? self : globalThis);

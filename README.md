@@ -14,6 +14,7 @@ No build step to run it locally. Serve the `web` folder and open it:
 ```
 cd web && python3 -m http.server 8137      # then open http://localhost:8137
 node tools/test.js                         # regression checks on all presets
+node tools/seismo.js sun                   # oscillation frequencies against the measured solar ones
 ```
 
 It needs WebGL and Web Workers. `?star=agb&field=B` in the address picks a preset and a cut-face
@@ -93,9 +94,34 @@ corona.
 - Shear layer: where the rotation changes between the two zones, measured in the flow model.
 - Magnetic storage layer: stable enough to hold strong toroidal field against buoyancy.
 
+**Asteroseismology** (`web/seismo.js`)
+- Linear adiabatic oscillation modes of the model: radial modes from the exact second-order
+  equations, and modes of degree 1 to 3 from the full fourth-order equations (no Cowling
+  approximation), by shooting from the centre and the surface. The structure is re-integrated on
+  a finer mesh (about 3,000 points) for this.
+- Listed: large frequency separation (from the modes and from the mean-density scaling), frequency
+  of maximum power (scaling relation), small separation, acoustic cut-off, gravity-mode period
+  spacing and the radial fundamental period. Shown: an échelle diagram, a simulated power
+  spectrum and the sound speed against the reference solar model "Model S".
+- Rotational splitting of modes near the frequency of maximum power, from the flow model's
+  rotation in radius and latitude and each mode's kernel, next to the value for uniform rotation.
+- Fit a star: enter a measured large separation, frequency of maximum power and surface
+  temperature; mass and radius come from the scaling relations and the core hydrogen is changed
+  until the model has that radius. `tools/fit.js` fits two parameters to chosen targets from the
+  command line.
+- A chosen mode's pattern (degree up to 3) can be shown on the 3D surface.
+- The Sun preset is calibrated (`node tools/fit.js sun alpha,Xc R=1,L=1`). Against the measured
+  solar frequencies of Broomhall et al. 2009 (BiSON, `web/seismo-data.js`), 81 modes of degree 0
+  to 3 match with differences from −4 µHz at low frequency to +31 µHz at high frequency (root
+  mean square 14 µHz). The growth with frequency is the usual effect of crude surface layers.
+- Red giant and AGB presets: radial modes only. Stars whose core gravity waves are too short for
+  the mesh get no non-radial modes, and the page says so.
+
 **Pulsation and winds**
 - RR Lyrae: period from the van Albada and Baker relation when the model lies in an approximate
   instability strip. Mira-type period for AGB stars from a period-mass-radius relation. The
+  model's own radial fundamental mode gives 0.499 days for the RR Lyrae preset (formula 0.505)
+  and 370 days for the AGB preset (formula 355); the page lists both. The
   light curves and the swelling in the 3D view are illustrations, not a pulsation calculation.
 - Winds: fitted mass-loss formulas (Reimers 1975 for cool giants, a period-based relation for
   Mira-type stars, a simplified line-driven scaling for hot stars, Nugis and Lamers 2000 for
@@ -112,7 +138,7 @@ re-checked here):
 
 | Preset | Radius (Suns) | Brightness (Suns) | Surface temperature (K) | Real star, roughly |
 |---|---|---|---|---|
-| Sun | 1.03 | 1.04 | 5,735 | 1, 1, 5,772; convection zone base 0.728 of the radius (real 0.713) |
+| Sun | 1.00 | 1.00 | 5,772 | calibrated to 1, 1; convection zone base 0.722 of the radius (real 0.713) |
 | Procyon A | 2.14 | 6.4 | 6,277 | 2.05, 6.9, 6,530 |
 | Sirius A | 1.84 | 20 | 8,996 | 1.71, 25, 9,940 |
 | Altair | 1.78 | 10.8 | 7,825 | 1.6 to 2.0, 10.6, 6,900 to 8,500 |
@@ -140,10 +166,16 @@ small.
   sizes are drawn several times too large, and spots live seconds on screen while the flow model
   runs through a cycle in under a minute. There is no resolved 3D MHD.
 - The four tachocline layer thicknesses are scaling estimates, except the shear layer.
+- The oscillations are adiabatic: frequencies, but not which modes are excited or how strongly.
+  The surface condition is zero pressure change at the photosphere, with no atmosphere.
 - Wind and pulsation numbers are fitted relations applied to the model's mass, radius and
   brightness.
 
 ## Opacity data
+
+Solar reference data in `web/seismo-data.js`: measured frequencies from A.-M. Broomhall et al.,
+MNRAS 396, L100 (2009); sound speed of Model S from J. Christensen-Dalsgaard et al., Science 272,
+1286 (1996).
 
 `web/opacity-data.js` is a packed, reduced table built by `tools/make_opacity.js` from:
 
