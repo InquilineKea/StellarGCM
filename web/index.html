@@ -22,6 +22,7 @@
   <label class="chk"><input type="checkbox" id="cut" checked> Cut away an octant</label>
   <label class="chk"><input type="checkbox" id="stretch"> Stretch the core (plot by mass, not radius)</label>
   <label class="chk"><input type="checkbox" id="spin" checked> Spin and pulsate</label>
+  <label class="chk"><input type="checkbox" id="actv" checked> Spots, loops and flares</label>
   <div id="legend"></div>
   <p class="hint">Drag to turn the star, scroll to zoom.</p>
 </section>
@@ -32,12 +33,15 @@
   <h2>Tachoclines</h2><div id="tach"></div>
   <h2>Profile <select id="prof"></select> <select id="xaxis"><option value="r">against radius</option><option value="m">against mass</option></select></h2><canvas id="cprof" class="chart"></canvas>
   <h2>Rotation rate through the star</h2><canvas id="crot" class="chart"></canvas>
+  <h2>Rotation differences and shear stress</h2><div id="shear"></div>
   <h2>Across the tachocline <select id="tsel"></select></h2><canvas id="ctach" class="chart"></canvas>
+  <h2>Tachocline slope over time</h2><canvas id="cslope" class="chart"></canvas>
   <h2>Toroidal field at the tachocline over time</h2><canvas id="cbfly" class="chart"></canvas>
+  <h2>Spots and flares over time</h2><canvas id="cspots" class="chart"></canvas><p class="note" id="actstats"></p>
   <h2 id="lch">Brightness over one pulsation</h2><canvas id="clight" class="chart"></canvas>
   <h2>Temperature and brightness (HR diagram)</h2><canvas id="chr" class="chart tall"></canvas>
 </section>
 </main>
-<script src="presets-data.js"></script><script src="view3d.js"></script><script src="app.js"></script>
+<script src="presets-data.js"></script><script src="view3d.js"></script><script src="activity.js"></script><script src="app.js"></script>
 </body>
 </html>

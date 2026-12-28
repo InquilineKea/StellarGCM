@@ -62,8 +62,30 @@ integrated inward from the surface at a chosen brightness; their burning shells 
 - Angular momentum is moved by turbulent viscosity, the lambda effect of rotating convection,
   the meridional flow and a fossil-field coupling in radiative zones.
 - Magnetic field follows a mean-field alpha-omega induction equation with quenching and magnetic
-  buoyancy loss.
+  buoyancy loss. The alpha effect is confined to low latitudes (cos θ sin¹² θ), which gives field
+  bands that drift toward the equator and reverse.
+- The field acts back on the rotation through the Maxwell stress (angular-momentum flux
+  −s B_φ B_p) and by weakening the lambda effect, so the rotation gradient in the tachocline
+  changes over the magnetic cycle.
+- The page lists rotation periods and speeds at the surface (equator to pole), on both sides of
+  the tachocline and in the deepest layer, and the largest shear stresses in real units:
+  turbulent friction across the tachocline and between latitudes, and the Maxwell stress.
 - Time is in turbulent-diffusion times; the page converts to years with a rough estimate.
+
+**Surface activity** (`web/activity.js`): rules driven by the flow model, not a simulation of the
+corona.
+- Sunspots: pairs emerge where the toroidal field at the base of the outer convection zone is
+  strong, weighted toward low latitudes. The leading spot takes that field's sign and sits nearer
+  the equator, so the hemispheres are opposite and polarities flip with the cycle.
+- Loops: an arch joins each pair. Surface shear and footpoint motion store energy in it.
+- Flares: the chance of a flare rises as the cube of the stored energy. Energy scale
+  B²/8π × L³ × 0.01, with B from gas-pressure balance at the top of the model and L the pair's
+  separation.
+- Reconnection: when opposite-polarity spots of two pairs come within 0.3 radians, a new arch
+  joins them, both pairs lose flux and a flare is released.
+- Prominences: long-lived, twisted pairs fill their arch with cool material; a large flare
+  throws it off.
+- Only stars with a deep outer convection zone get any of this.
 
 **Tachoclines**: every boundary between a convective and a radiative zone gets four layers.
 - Penetration layer: plumes keep the gradient nearly adiabatic.
@@ -111,6 +133,12 @@ small.
 - The flow model is a mean-field model with tuned coefficients. Its rotation patterns and
   magnetic cycles are qualitative and have not been compared with helioseismology or published
   dynamo benchmarks. In fast rotators with thin surface convection zones it shows almost no field.
+- The Sun's magnetic cycle comes out near half a year in the model's rough time conversion (real:
+  22 years), several bands of opposite sign sit in one hemisphere at once, and spots appear up to
+  about 55° latitude (real: below about 35°).
+- Spots, loops, prominences, flares and reconnection are rules with chosen rates. Spot and loop
+  sizes are drawn several times too large, and spots live seconds on screen while the flow model
+  runs through a cycle in under a minute. There is no resolved 3D MHD.
 - The four tachocline layer thicknesses are scaling estimates, except the shear layer.
 - Wind and pulsation numbers are fitted relations applied to the model's mass, radius and
   brightness.

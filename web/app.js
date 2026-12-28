@@ -21,12 +21,12 @@
   const SL = [
     ['M', 'Mass (Suns)', 0.3, 40, true], ['L', 'Brightness (Suns)', 30, 12000, true], ['Z', 'Metals (mass fraction)', 0.0001, 0.06, true], ['Xs', 'Surface hydrogen', 0, 0.76, false], ['Xc', 'Core hydrogen left', 0, 0.76, false],
     ['qc', 'Burnt core (fraction of mass)', 0, 0.85, false], ['alpha', 'Convective mixing length', 1, 2.6, false], ['rot', 'Rotation (fraction of break-up)', 0, 0.97, false]];
-  const FSL = [['alpha', 'Dynamo (alpha effect)', 0, 3, 1], ['lambda', 'Convective angular-momentum transport', 0, 3, 1], ['flow', 'Meridional flow', 0, 3, 1], ['fossil', 'Fossil field in radiative zones', 0, 3, 1], ['speed', 'Speed', 0.05, 1, 0.7]];
+  const FSL = [['alpha', 'Dynamo (alpha effect)', 0, 3, 1], ['lambda', 'Convective angular-momentum transport', 0, 3, 1], ['flow', 'Meridional flow', 0, 3, 1], ['fossil', 'Fossil field in radiative zones', 0, 3, 1], ['maxwell', 'Magnetic force on rotation', 0, 3, 1], ['speed', 'Speed of the flow model', 0.005, 1, 0.04]];
   const FIELDS = [['zones', 'Layers and tachoclines'], ['T', 'Temperature'], ['eps', 'Nuclear burning'], ['comp', 'Composition'], ['grad', 'Stable or convective'], ['vconv', 'Convective speed'], ['omega', 'Rotation rate'], ['B', 'Toroidal magnetic field'], ['A', 'Poloidal magnetic field']];
   const PROFS = [['T', 'Temperature (K)', 1], ['rho', 'Density (g/cm³)', 1], ['P', 'Pressure (dyn/cm²)', 1], ['L', 'Energy flow (fraction of surface)', 0], ['eps', 'Energy release (erg/g/s)', 1], ['kap', 'Opacity (cm²/g)', 1], ['grads', 'Temperature gradients', 0],
     ['compo', 'Composition', 0], ['vconv', 'Convective speed (km/s)', 0], ['fconv', 'Share of energy carried by convection', 0], ['beta', 'Gas share of pressure', 0], ['mu', 'Mean particle mass', 0]];
   const LAYCOL = ['#39d98a', '#2bb3ff', '#ffffff', '#b06cff'];
-  const cur = { key: 'sun', p: null, u: null, giant: false, star: null, Lgiant: 0 }, cache = {}, fpar = { alpha: 1, lambda: 1, flow: 1, fossil: 1 };
+  const cur = { key: 'sun', p: null, u: null, giant: false, star: null, Lgiant: 0 }, cache = {}, fpar = { alpha: 1, lambda: 1, flow: 1, fossil: 1, maxwell: 1 }, act = self.StarActivity.make();
   let snap = null, flowInfo = null, gen = 0, running = true, reqId = 0, pending = null, view = null, dirtyTex = true, dirtyCharts = true;
   const fmt = (v, n) => { if (!isFinite(v)) return '∞'; const a = Math.abs(v); if (a === 0) return '0'; if (a >= 1e5 || a < 1e-3) { const e = Math.floor(Math.log10(a)); return (v / Math.pow(10, e)).toFixed(1) + '×10' + String(e).replace('-', '⁻').replace(/\d/g, (d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]); } return a >= 100 ? v.toFixed(0) : v.toPrecision(n || 3).replace(/\.?0+$/, (m) => m.indexOf('.') >= 0 ? '' : m); };
   const lerp = (a, b, t) => a + (b - a) * t, clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -46,7 +46,7 @@
   function ask(msg) { return new Promise((res) => { const id = ++reqId; waiting[id] = res; solver.postMessage(Object.assign({ id }, msg)); }); }
   solver.onmessage = (e) => { const m = e.data; if (m.progress !== undefined) { $('status').textContent = 'solving… ' + Math.round(m.progress * 100) + '%'; return; } const r = waiting[m.id]; delete waiting[m.id]; if (r) r(m); };
   flow.onmessage = (e) => { const m = e.data; if (m.gen !== gen) return; if (m.kind === 'ready') flowInfo = m; else if (m.kind === 'snap') { snap = m; dirtyTex = true; onSnap(); } else if (m.kind === 'blowup') $('status').textContent = 'The flow model became unstable; lower a flow slider and pick the star again.'; };
-  function startFlow() { snap = null; flowInfo = null; bfly.reset(); gen++; flow.postMessage({ cmd: 'init', gen, star: cur.star, params: fpar }); flow.postMessage({ cmd: 'run', run: running }); }
+  function startFlow() { snap = null; flowInfo = null; bfly.reset(); act.reset(); slope.reset(); gen++; flow.postMessage({ cmd: 'init', gen, star: cur.star, params: fpar }); flow.postMessage({ cmd: 'run', run: running }); }
 
   // ---- star selection and solving -------------------------------------------------------------------------------------------------
   function adopt(m, key) { cur.p = m.p; cur.u = m.u; cur.giant = m.giant; cur.star = m.star; if (key) cur.key = key; const n = m.star.L.length; cur.Lgiant = m.star.L[n - 1] / Lsun; syncSliders(); refreshStar(); startFlow(); }
@@ -217,7 +217,7 @@
   }
   // butterfly diagram: toroidal field at the base of the outer convection zone (or the top of the core) against latitude and time
   const bfly = (() => { const NC = 360; let cols = [], last = -1, flips = [], sign = 0;
-    return { reset() { cols = []; last = -1; flips = []; sign = 0; }, push() { if (!snap || !flowInfo || !flowInfo.interfaces.length) return; if (snap.time - last < 0.0025) return; last = snap.time;
+    return { reset() { cols = []; last = -1; flips = []; sign = 0; }, push() { if (!snap || !flowInfo || !flowInfo.interfaces.length) return; if (snap.time - last < 0.0006) return; last = snap.time;
       const env = outerEnvelope(cur.star), f = env ? flowInfo.interfaces.reduce((a, b) => Math.abs(b.r - env.r0) < Math.abs(a.r - env.r0) ? b : a) : flowInfo.interfaces[0], i = nearestR(f.r + (env ? 0.015 : -0.0)), NT = snap.NT, c = new Float32Array(NT); for (let j = 0; j < NT; j++) c[j] = snap.B[i * NT + j];
       cols.push(c); if (cols.length > NC) cols.shift(); const v = c[Math.round(NT * 0.36)], s = Math.abs(v) > 1e-4 ? Math.sign(v) : 0; if (s && sign && s !== sign) flips.push(snap.time); if (s) sign = s; if (flips.length > 8) flips.shift(); },
       cycle() { return flips.length >= 3 ? 2 * (flips[flips.length - 1] - flips[0]) / (flips.length - 1) : 0; },
@@ -235,8 +235,62 @@
     const strip = [{ x: [Math.pow(10, 3.925 - 0.035 * 0.7), Math.pow(10, 3.925 - 0.035 * 4)], y: [5, 1e4], color: '#555e75', dash: [4, 3] }, { x: [Math.pow(10, 3.84 - 0.035 * 0.7), Math.pow(10, 3.84 - 0.035 * 4)], y: [5, 1e4], color: '#555e75', dash: [4, 3] }];
     plot($('chr'), { series: strip.concat(series), x0: 150000, x1: 2500, xlog: true, ylog: true, y0: 0.05, y1: 2e6, texts, xlabel: 'surface temperature (K); dashed: instability strip', ylabel: 'brightness (Suns)', xfmt: (v) => fmt(v) });
   }
+  // ---- rotation differences, shear stress and the tachocline slope ---------------------------------------------------------------------
+  const jLat = (lat) => clamp(Math.round((90 - lat) / 180 * snap.NT - 0.5), 0, snap.NT - 1), omAt = (r, lat) => snap.Om[nearestR(r) * snap.NT + jLat(lat)];
+  function slopeAt(t, lat) { const NT = snap.NT, j = jLat(lat); let m = 0; for (let i = 1; i < snap.NR - 1; i++) if (Math.abs(snap.rc[i] - t.r) < 0.08) { const g = (snap.Om[(i + 1) * NT + j] - snap.Om[(i - 1) * NT + j]) / (snap.rc[i + 1] - snap.rc[i - 1]); if (Math.abs(g) > Math.abs(m)) m = g; } return m; } // steepest change of rotation rate with radius
+  function drawShear() {
+    const st = cur.star, el = $('shear'); if (!snap || !st || !isFinite(st.rot.period)) { el.innerHTML = '<p class="note">Waiting for the flow model.</p>'; return; }
+    const P0 = st.rot.period, Om0 = 2 * Math.PI / (P0 * 86400), R = st.R, t = st.tach[+$('tsel').value], inGrid = t && t.r > snap.rc[0] + 0.02 && t.r < 0.985, rows = [];
+    const row = (name, r, lat) => { const o = omAt(r, lat); rows.push([name, o, r, lat]); return o; };
+    const oe = row('Surface, equator', 1, 0); row('Surface, latitude 30°', 1, 30); row('Surface, latitude 60°', 1, 60); const op = row('Surface, near the pole (85°)', 1, 85);
+    let oin = null; if (inGrid) { const up = t.r + 0.06, dn = t.r - 0.06; row('Just outside the tachocline (' + (up * 100).toFixed(0) + '% of radius), equator', up, 0); row('Just outside the tachocline, latitude 60°', up, 60); oin = row('Just inside the tachocline (' + (dn * 100).toFixed(0) + '% of radius), equator', dn, 0); row('Just inside the tachocline, latitude 60°', dn, 60); }
+    const od = row('Deepest layer in the flow model (' + (snap.rc[0] * 100).toFixed(0) + '% of radius), equator', snap.rc[0], 0);
+    let h = '<table><tr><th>Where</th><th>One turn</th><th>Speed</th></tr>'; for (const [n, o, r, lat] of rows) h += '<tr><td>' + n + '</td><td>' + fmt(P0 / o, 3) + ' d</td><td>' + fmt(o * Om0 * r * R * Math.cos(lat * Math.PI / 180) / 1e5, 3) + ' km/s</td></tr>';
+    h += '</table><p class="note">' + (Math.abs(oe - op) > 1e-4 ? 'The surface equator turns ' + fmt(Math.abs(oe / op - 1) * 100, 2) + '% ' + (oe > op ? 'faster' : 'slower') + ' than the pole and laps it once every ' + fmt(P0 / Math.abs(oe - op), 3) + ' days. ' : 'The surface turns as one. ') +
+      'Against ' + (oin !== null ? 'the layer just inside the tachocline' : 'the deepest layer') + ', the surface equator is ' + fmt(Math.abs(oe / (oin !== null ? oin : od) - 1) * 100, 2) + '% ' + (oe > (oin !== null ? oin : od) ? 'faster' : 'slower') + '.</p>';
+    if (inGrid) { // stresses in real units: turbulent viscous stress rho nu r cos(lat) dOmega/dr and Maxwell stress Br Bphi / 4 pi
+      const NT = snap.NT, rho = interp(st.x, st.rho, t.r), nu0 = st.conv_.eta; let visc = 0, vlat = 0, mx = 0, vl = 0;
+      for (let i = 1; i < snap.NR - 1; i++) { const near = Math.abs(snap.rc[i] - t.r) < 0.08, rh = interp(st.x, st.rho, snap.rc[i]); for (let j = 1; j < NT - 1; j++) { const k = i * NT + j, sn = Math.sin(snap.th[j]);
+        const sr = rh * nu0 * snap.eta[i] * Om0 * snap.rc[i] * sn * (snap.Om[k + NT] - snap.Om[k - NT]) / (snap.rc[i + 1] - snap.rc[i - 1]), sl = rh * nu0 * snap.eta[i] * Om0 * sn * (snap.Om[k + 1] - snap.Om[k - 1]) / (snap.th[j + 1] - snap.th[j - 1]);
+        if (near) { if (Math.abs(sr) > Math.abs(visc)) { visc = sr; vlat = 90 - snap.th[j] * 180 / Math.PI; } mx = Math.max(mx, Math.abs(snap.B[k] * snap.BR[k]) * t.beq * t.beq / (4 * Math.PI)); } if (snap.conv[i] > 0.5) vl = Math.max(vl, Math.abs(sl)); } }
+      const u = (v) => fmt(Math.abs(v), 2) + ' dyn/cm² (' + fmt(Number((Math.abs(v) / 10).toPrecision(2)), 2) + ' Pa)';
+      h += '<table><tr><th>Shear stress</th><th>Largest now</th></tr><tr><td>Across the tachocline, from turbulent friction (at latitude ' + Math.abs(vlat).toFixed(0) + '°)</td><td>' + u(visc) + '</td></tr><tr><td>Between latitudes in the convective zone, from turbulent friction</td><td>' + u(vl) + '</td></tr><tr><td>Magnetic (Maxwell) stress in the tachocline</td><td>' + u(mx) + '</td></tr></table>' +
+        '<p class="note">Steepest change of rotation rate across the tachocline: ' + [0, 30, 60].map((l) => fmt(slopeAt(t, l), 2) + ' at ' + (l ? l + '°' : 'the equator')).join(', ') + ' (mean rates per stellar radius; positive means faster outward). Gas density there: ' + fmt(rho, 2) + ' g/cm³.</p>'; }
+    else h += '<p class="note">The selected tachocline lies outside the flow grid, so no stress is computed for it.</p>';
+    el.innerHTML = h;
+  }
+  const slope = (() => { let pts = [], last = -1; return { reset() { pts = []; last = -1; }, push() { const st = cur.star, t = st && st.tach[+$('tsel').value]; if (!snap || !t || !(t.r > snap.rc[0] + 0.02 && t.r < 0.985)) return; if (snap.time - last < 0.0006) return; last = snap.time;
+      const NT = snap.NT, i = nearestR(t.r + (t.below ? 0.015 : -0.015)); let b = 0; for (let j = 0; j < NT; j++) b += snap.B[i * NT + j] ** 2; pts.push([snap.time, slopeAt(t, 0), slopeAt(t, 30), slopeAt(t, 60), Math.sqrt(b / NT)]); if (pts.length > 360) pts.shift(); },
+    draw(cv) { if (pts.length < 2) { plot(cv, { series: [], x0: 0, x1: 1, y0: 0, y1: 1, xlabel: 'waiting for the flow model' }); return; } const x = pts.map((p) => p[0]); let lo = 1e9, hi = -1e9, bm = 1e-12; for (const p of pts) { for (let k = 1; k <= 3; k++) { lo = Math.min(lo, p[k]); hi = Math.max(hi, p[k]); } bm = Math.max(bm, p[4]); } if (hi - lo < 1e-3) { lo -= 5e-4; hi += 5e-4; }
+      const ser = [[1, '#ef8a62', 'equator'], [2, '#f2cc26', '30°'], [3, '#67a9cf', '60°']].map(([k, c, n]) => ({ x, y: pts.map((p) => p[k]), color: c, label: n })); ser.push({ x, y: pts.map((p) => lo + (hi - lo) * p[4] / bm), color: '#ffffff', dash: [3, 3], label: 'field strength (scaled)' });
+      plot(cv, { series: ser, x0: x[0], x1: x[x.length - 1], y0: lo - 0.05 * (hi - lo), y1: hi + 0.15 * (hi - lo), xlabel: 'flow model time (diffusion times)', ylabel: 'slope', xfmt: (v) => v.toFixed(2) }); } }; })();
+  // ---- spots, loops, prominences and flares -------------------------------------------------------------------------------------------
+  const rocheJ = (a) => { if (a < 0.35) { const k = 4 * a * a / 27; return 1 + k + 3 * k * k + 12 * k * k * k; } return 3 / a * Math.cos((Math.PI + Math.acos(a)) / 3); };
+  function toWorld(lat, lon, clat) { const S = view.S, c2 = Math.sin(clat) ** 2, ph = S.phase[0] + S.phase[1] * c2 + S.phase[2] * c2 * c2, cs = Math.cos(ph), sn = Math.sin(ph), qx = Math.cos(lat) * Math.cos(lon), qz = Math.cos(lat) * Math.sin(lon); return [qx * cs - qz * sn, Math.sin(lat), qx * sn + qz * cs]; }
+  function activity(dt, anim) {
+    const S = view.S, st = cur.star, env = outerEnvelope(st), on = !!(env && snap && flowInfo && $('actv').checked); S.sp.fill(0); S.fl.fill(0); S.lc.fill(0); if (!on) return;
+    if (anim && running) { const NT = snap.NT, ib = nearestR(env.r0 + 0.02), top = (snap.NR - 1) * NT, bt = new Float32Array(NT), sh = new Float32Array(NT);
+      for (let j = 0; j < NT; j++) { bt[j] = snap.B[ib * NT + j]; sh[j] = Math.abs(snap.Om[top + Math.min(NT - 1, j + 1)] - snap.Om[top + Math.max(0, j - 1)]) / (snap.th[1] - snap.th[0]) / 2; }
+      act.step({ dt, mt: snap.time, th: snap.th, bt, shear: sh, bspot: spotField(st), R: st.R, on: true }); }
+    const sc = act.scene(), rs = (d) => rocheJ(S.w * Math.hypot(d[0], d[2])) / rocheJ(S.w) * S.puls;
+    sc.spots.slice(0, 14).forEach((s, i) => { const d = toWorld(s.lat, s.lon, s.clat); S.sp.set([d[0], d[1], d[2], s.rad], i * 4); });
+    sc.flashes.slice(0, 7).forEach((f, i) => { const d = toWorld(f.lat, f.lon, f.clat); S.fl.set([d[0], d[1], d[2], f.I], i * 4); });
+    sc.loops.slice(0, 10).forEach((l, i) => { const a = toWorld(l.a.lat, l.a.lon, l.clat), b = toWorld(l.b.lat, l.b.lon, l.clat);
+      for (let k = 0; k < 6; k++) { const u = k / 5, d = [0, 1, 2].map((q) => a[q] * (1 - u) + b[q] * u), n = Math.hypot(d[0], d[1], d[2]), e = d.map((v) => v / n), r = rs(e) * (0.998 + l.h * Math.pow(Math.sin(Math.PI * u), 0.7)); S.lp.set([e[0] * r, e[1] * r, e[2] * r, 0], (i * 6 + k) * 4); }
+      S.lc.set([l.col[0], l.col[1], l.col[2], l.width], i * 4); });
+  }
+  const spotField = (st) => Math.sqrt(8 * Math.PI * st.P[st.P.length - 1]); // field whose pressure balances the gas at the top of the model
+  function drawSpots() {
+    const cv = $('cspots'), st = cur.star, env = st && outerEnvelope(st); if (!st) return;
+    if (!env) { plot(cv, { series: [], x0: 0, x1: 1, y0: -90, y1: 90, xlabel: 'no spots on this star' }); $('actstats').textContent = 'This star has no deep outer convection zone, so the model makes no spots, loops or flares on it.'; return; }
+    const t1 = snap ? snap.time : 1, t0 = t1 - 0.216, d = act.dots, f = act.flares.filter((q) => q.t > t0), deg = 180 / Math.PI, ser = [];
+    for (const [sg, c, n] of [[1, '#ef8a62', 'leading spot positive'], [-1, '#67a9cf', 'negative']]) { const q = d.filter((p) => p.sgn === sg && p.t > t0); ser.push({ x: q.map((p) => p.t), y: q.map((p) => p.lat * deg), color: c, dots: 1.6, label: n }); }
+    ser.push({ x: f.map((q) => q.t), y: f.map((q) => q.lat * deg), color: '#ffffff', dots: 3, label: 'flare' });
+    plot(cv, { series: ser, x0: t0, x1: t1, y0: -90, y1: 90, xlabel: 'flow model time (diffusion times)', ylabel: 'latitude', xfmt: (v) => v.toFixed(2) });
+    const s = act.stats(); $('actstats').textContent = s.pairs + ' spot pair' + (s.pairs === 1 ? '' : 's') + ' now, covering ' + fmt(s.cover * 100, 2) + '% of the surface; ' + s.prom + ' prominence' + (s.prom === 1 ? '' : 's') + '. So far: ' + s.flares + ' flares' + (s.biggest ? ' (largest ' + fmt(s.biggest, 2) + ' erg)' : '') + ', ' + s.recon + ' reconnections between pairs, ' + s.erupt + ' prominence eruptions. Spot field from gas-pressure balance: ' + fmt(spotField(st), 2) + ' G.';
+  }
   function onSnap() {
-    bfly.push();
+    bfly.push(); slope.push();
     const NT = snap.NT, top = (snap.NR - 1) * NT; let s00 = 0, s01 = 0, s02 = 0, s11 = 0, s12 = 0, s22 = 0, b0 = 0, b1 = 0, b2 = 0; // least-squares fit Omega = c0 + c2 cos^2 + c4 cos^4 at the surface
     for (let j = 0; j < NT; j++) { const c2 = Math.cos(snap.th[j]) ** 2, c4 = c2 * c2, y = snap.Om[top + j], w = Math.sin(snap.th[j]); s00 += w; s01 += w * c2; s02 += w * c4; s11 += w * c2 * c2; s12 += w * c2 * c4; s22 += w * c4 * c4; b0 += w * y; b1 += w * y * c2; b2 += w * y * c4; }
     const det = s00 * (s11 * s22 - s12 * s12) - s01 * (s01 * s22 - s12 * s02) + s02 * (s01 * s12 - s11 * s02);
@@ -250,9 +304,9 @@
     view.tfac = 1; view.phaseRate = [1, 0, 0]; view.spinPeriod = 20; view.pulsPeriod = 0;
     for (const [k, n] of PRESETS) { const o = document.createElement('option'); o.value = k; o.textContent = n; $('preset').appendChild(o); } for (const [k, n] of FIELDS) { const o = document.createElement('option'); o.value = k; o.textContent = n; $('field').appendChild(o); } for (const [k, n] of PROFS) { const o = document.createElement('option'); o.value = k; o.textContent = n; $('prof').appendChild(o); }
     for (const [k, label, lo, hi, log] of SL) sEl[k] = mkSlider($('sliders'), k, label, lo, hi, log, { change: (v) => onStruct(k, v) });
-    for (const [k, label, lo, hi, v0] of FSL) { const s = mkSlider($('fsliders'), k, label, lo, hi, false, { input: (v) => { if (k === 'speed') flow.postMessage({ cmd: 'speed', speed: v }); else { fpar[k] = v; flow.postMessage({ cmd: 'params', params: fpar }); } } }); s.set(v0); } flow.postMessage({ cmd: 'speed', speed: 0.7 });
+    for (const [k, label, lo, hi, v0] of FSL) { const s = mkSlider($('fsliders'), k, label, lo, hi, k === 'speed', { input: (v) => { if (k === 'speed') flow.postMessage({ cmd: 'speed', speed: v }); else { fpar[k] = v; flow.postMessage({ cmd: 'params', params: fpar }); } } }); s.set(v0); } flow.postMessage({ cmd: 'speed', speed: 0.04 });
     $('preset').onchange = () => pick($('preset').value); $('field').onchange = () => { dirtyTex = true; legend(); }; $('stretch').onchange = () => { dirtyTex = true; }; $('cut').onchange = () => { view.S.cut = $('cut').checked ? 1 : 0; };
-    $('prof').onchange = $('xaxis').onchange = $('tsel').onchange = () => { dirtyCharts = true; }; $('pause').onclick = () => { running = !running; $('pause').textContent = running ? 'Pause' : 'Run'; flow.postMessage({ cmd: 'run', run: running }); }; $('seed').onclick = () => flow.postMessage({ cmd: 'seed', amp: 0.5 });
+    $('prof').onchange = $('xaxis').onchange = () => { dirtyCharts = true; }; $('tsel').onchange = () => { slope.reset(); dirtyCharts = true; }; $('pause').onclick = () => { running = !running; $('pause').textContent = running ? 'Pause' : 'Run'; flow.postMessage({ cmd: 'run', run: running }); }; $('seed').onclick = () => flow.postMessage({ cmd: 'seed', amp: 0.5 });
     const q = new URLSearchParams(location.search), first = self.PRESET_DATA[q.get('star')] ? q.get('star') : 'sun'; $('preset').value = first; if (q.get('field')) $('field').value = q.get('field'); if (q.get('stretch')) $('stretch').checked = true;
     pick(first).then(async () => { for (const [k] of PRESETS) { if (!cache[k]) { const d = self.PRESET_DATA[k]; cache[k] = await ask({ cmd: 'load', p: d.p, u: d.u, giant: d.giant }); dirtyCharts = true; } } });
     let tPrev = performance.now(), pphase = 0, lastChart = 0, lastTex = 0;
@@ -263,10 +317,10 @@
         let tf = 1; if (st.puls && anim) { pphase = (pphase + dt / view.pulsPeriod) % 1; const s = pulsShape(pphase, st.puls); S.puls = s.r; tf = s.t; } else S.puls = 1;
         if (Math.abs(tf - view.tfac) > 0.003) { view.tfac = tf; dirtyTex = true; }
         if (dirtyTex && now - lastTex > (st.puls ? 60 : 150)) { buildTextures(); dirtyTex = false; lastTex = now; }
-        view.draw();
-        if (dirtyCharts && now - lastChart > 300) { lastChart = now; dirtyCharts = false; drawProfile(); drawFlowCharts(); bfly.draw($('cbfly')); drawLight(); drawHR(); }
+        activity(dt, anim); view.draw();
+        if (dirtyCharts && now - lastChart > 300) { lastChart = now; dirtyCharts = false; drawProfile(); drawFlowCharts(); drawShear(); slope.draw($('cslope')); bfly.draw($('cbfly')); drawSpots(); drawLight(); drawHR(); }
         const td = st.conv_.tdiff; $('overlay').innerHTML = (isFinite(st.rot.period) ? 'One turn shown every ' + view.spinPeriod.toFixed(0) + ' s (real: ' + fmt(st.rot.period) + ' days). ' : '') + (st.puls ? 'One pulsation every ' + view.pulsPeriod + ' s (real: ' + fmt(st.puls.period) + ' days). ' : '') +
-          (snap ? '<br>Flow model time: ' + snap.time.toFixed(3) + ' diffusion times' + (isFinite(td) ? ' (one is roughly ' + fmt(td, 2) + ' years)' : '') + '; strongest field ' + fmt(snap.diag.bmax, 2) + ' × the field in balance with convection.' : '');
+          (snap ? '<br>' + (snap.warm ? 'Spinning up the flow model at full speed. ' : '') + 'Flow model time: ' + snap.time.toFixed(3) + ' diffusion times' + (isFinite(td) ? ' (one is roughly ' + fmt(td, 2) + ' years)' : '') + '; strongest field ' + fmt(snap.diag.bmax, 2) + ' × the field in balance with convection.' : '');
       }
       requestAnimationFrame(frame);
     }

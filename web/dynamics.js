@@ -6,6 +6,7 @@
 //          coupling to a fossil magnetic field that pulls each radiative zone toward uniform rotation.
 //   B, A:  an alpha-Omega dynamo: shear winds B out of the poloidal field, the alpha effect in the lower convection zone and the
 //          overshoot layer regenerates A, with alpha quenched by B. B also quenches the Lambda effect (torsional oscillations).
+//   The field acts back on the rotation through the Maxwell stress: angular-momentum flux -s B Bp (the mean-field Lorentz torque).
 // Lengths are in stellar radii, time in turbulent diffusion times R^2/eta, Omega in units of the mean rotation rate.
 (function (g) {
   'use strict';
@@ -21,10 +22,11 @@
     const dth = Math.PI / NT, th = new Float64Array(NT), sn = new Float64Array(NT), cs = new Float64Array(NT), snf = new Float64Array(NT + 1);
     for (let j = 0; j < NT; j++) { th[j] = (j + 0.5) * dth; sn[j] = Math.sin(th[j]); cs[j] = Math.cos(th[j]); } for (let j = 0; j <= NT; j++) snf[j] = Math.sin(j * dth);
     const snp = new Float64Array(NT), snm = new Float64Array(NT), csf = new Float64Array(NT + 1); for (let j = 0; j < NT; j++) { snp[j] = Math.sin(th[j] + dth); snm[j] = Math.sin(th[j] - dth); } for (let j = 0; j <= NT; j++) csf[j] = Math.cos(j * dth);
-    const N = NR * NT, Om = new Float64Array(N).fill(1), B = new Float64Array(N), A = new Float64Array(N), dOm = new Float64Array(N), dB = new Float64Array(N), dA = new Float64Array(N);
+    const alat = new Float64Array(NT), AN = opt.alat || 12; for (let j = 0; j < NT; j++) alat[j] = cs[j] * Math.pow(sn[j], AN) * Math.pow(1 + AN / 2, 1 + AN / 2) / Math.pow(AN / 2, AN / 2) * 0.385; // latitude profile of the alpha effect, same peak value for any exponent
+    const N = NR * NT, Om = new Float64Array(N).fill(1), B = new Float64Array(N), A = new Float64Array(N), dOm = new Float64Array(N), dB = new Float64Array(N), dA = new Float64Array(N), BR = new Float64Array(N), BT = new Float64Array(N);
     const ur = new Float64Array(N), ut = new Float64Array(N), psi = new Float64Array((NR + 1) * (NT + 1));
     // ---- radial profiles ---------------------------------------------------------------------------------------------
-    const P = { fossil: 1, alpha: 1, flow: 1, lambda: 1, shear: 1 }; Object.assign(P, opt.params || {});
+    const P = { fossil: 1, alpha: 1, flow: 1, lambda: 1, shear: 1, maxwell: 1 }; Object.assign(P, opt.params || {});
     const conv = new Float64Array(NR), eta = new Float64Array(NR), etaF = new Float64Array(NR + 1), rho = new Float64Array(NR), rhoF = new Float64Array(NR + 1), alp = new Float64Array(NR), zone = new Int32Array(NR), rad = new Float64Array(NR), lamV = new Float64Array(NR), lamH = new Float64Array(NR);
     const ETA_RAD = 0.02; // floor of the diffusivity in radiative zones, relative to the convective value (far larger than in a real star; needed for a stable grid)
     function convAt(r) { // 1 inside convective zones, decaying over the overshoot depth outside them
@@ -41,7 +43,7 @@
         lamH[i] = P.lambda * 0.7 * conv[i] * c2 / (1 + c2); lamV[i] = -P.lambda * conv[i] * (0.9 / Math.sqrt(1 + c2) + 0.1);
         let a = 0; for (const z of star.zones) if (z.conv) { const inner = z.r0 > rin + 1e-6, x = inner ? (r - z.r0) / Math.max(z.r1 - z.r0, 1e-6) : (z.r1 - r) / Math.max(z.r1 - z.r0, 1e-6); // near the boundary with the radiative zone
           if (x > -0.25 && x < 1) a = Math.max(a, Math.exp(-Math.pow((x - 0.08) / 0.16, 2))); }
-        alp[i] = -30 * P.alpha * a; // negative in the north near the interface, so that the dynamo wave moves toward the equator where Omega rises outward
+        alp[i] = -120 * P.alpha * a; // negative in the north near the interface, so that the dynamo wave moves toward the equator where Omega rises outward
       }
       for (let i = 0; i <= NR; i++) { etaF[i] = prof(re[i]); rhoF[i] = Math.max(star.rho(re[i]), rhoTop); }
       // meridional flow: one cell per hemisphere in each convective zone, poleward at the top
@@ -66,17 +68,21 @@
     function step(dt) {
       // ---- angular momentum: finite-volume fluxes ------------------------------------------------------------------
       dOm.fill(0);
+      const MX = (star.MX || 0) * P.maxwell; // poloidal field (BR, BT) from the potential, for the Maxwell stress
+      for (let i = 0; i < NR; i++) { const r = rc[i], hm = i > 0 ? rc[i] - rc[i - 1] : dr[i], hp = i < NR - 1 ? rc[i + 1] - rc[i] : dr[i];
+        for (let j = 0; j < NT; j++) { const k = i * NT + j, Ab = i > 0 ? A[k - NT] : -A[k], At = i < NR - 1 ? A[k + NT] : A[k] * (r / (r + dr[i])), Al = j > 0 ? A[k - 1] : -A[k], Ar = j < NT - 1 ? A[k + 1] : -A[k];
+          BR[k] = (Ar * snp[j] - Al * snm[j]) / (2 * dth) / (r * sn[j]); BT[k] = -(At * (r + hp) - Ab * (r - hm)) / (hp + hm) / r; } }
       for (let i = 0; i < NR; i++) for (let j = 0; j < NT; j++) {
         const k = i * NT + j;
         if (i < NR - 1) { // radial face between i and i+1
           const r = re[i + 1], s = r * sn[j], nu = etaF[i + 1], rh = rhoF[i + 1], o0 = Om[k], o1 = Om[k + NT], om = 0.5 * (o0 + o1), q = 1 / (1 + 0.5 * (B[k] * B[k] + B[k + NT] * B[k + NT]));
           const lv = 0.5 * (lamV[i] + lamV[i + 1]) * q, u = 0.5 * (ur[k] * rho[i] + ur[k + NT] * rho[i + 1]) / rhoTop * rhoTop;
-          const F = u * s * s * (u > 0 ? o0 : o1) - rh * nu * s * s * (o1 - o0) / (rc[i + 1] - rc[i]) + rh * nu * s * sn[j] * lv * om, a = r * r * sn[j] * dth * F;
+          const F = u * s * s * (u > 0 ? o0 : o1) - rh * nu * s * s * (o1 - o0) / (rc[i + 1] - rc[i]) + rh * nu * s * sn[j] * lv * om - MX * rh * s * 0.25 * (B[k] + B[k + NT]) * (BR[k] + BR[k + NT]), a = r * r * sn[j] * dth * F;
           dOm[k] -= a; dOm[k + NT] += a;
         }
         if (j < NT - 1) { // latitudinal face between j and j+1
           const sf = snf[j + 1], cf = csf[j + 1], s = rc[i] * sf, nu = eta[i], rh = rho[i], o0 = Om[k], o1 = Om[k + 1], om = 0.5 * (o0 + o1), q = 1 / (1 + 0.5 * (B[k] * B[k] + B[k + 1] * B[k + 1]));
-          const u = 0.5 * (ut[k] + ut[k + 1]) * rh, F = u * s * s * (u > 0 ? o0 : o1) - rh * nu * s * sf * (o1 - o0) / dth + rh * nu * s * lamH[i] * q * cf * sf * sf * om, a = rc[i] * sf * dr[i] * F;
+          const u = 0.5 * (ut[k] + ut[k + 1]) * rh, F = u * s * s * (u > 0 ? o0 : o1) - rh * nu * s * sf * (o1 - o0) / dth + rh * nu * s * lamH[i] * q * cf * sf * sf * om - MX * rh * s * 0.25 * (B[k] + B[k + 1]) * (BT[k] + BT[k + 1]), a = rc[i] * sf * dr[i] * F;
           dOm[k] -= a; dOm[k + 1] += a;
         }
       }
@@ -105,7 +111,7 @@
           const advB = ((i < NR - 1 ? re[i + 1] * 0.5 * (ur[k] + ur[k + NT]) * (ur[k] + ur[k + NT] > 0 ? B[k] : Bt) : 0) - (i > 0 ? re[i] * 0.5 * (ur[k] + ur[k - NT]) * (ur[k] + ur[k - NT] > 0 ? Bb : B[k]) : 0)) / (r * dr[i])
             + ((j < NT - 1 ? 0.5 * (ut[k] + ut[k + 1]) * (ut[k] + ut[k + 1] > 0 ? B[k] : Br) : 0) - (j > 0 ? 0.5 * (ut[k] + ut[k - 1]) * (ut[k] + ut[k - 1] > 0 ? Bl : B[k]) : 0)) / (r * dth);
           const detadr = (etaF[i + 1] - etaF[i]) / dr[i], drB = (Bt * (r + hp) - Bb * (r - hm)) / (hp + hm) / r;
-          dA[k] = eta[i] * lap(A[k], Ab, At, Al, Ar) - advA + alp[i] * cs[j] * sn[j] * sn[j] * B[k] / (1 + B[k] * B[k]);
+          dA[k] = eta[i] * lap(A[k], Ab, At, Al, Ar) - advA + alp[i] * alat[j] * B[k] / (1 + B[k] * B[k]);
           dB[k] = eta[i] * lap(B[k], Bb, Bt, Bl, Br) + detadr * drB - advB + CO * s * (Brad * dOr + Bth * dOt / r) / (1 + B[k] * B[k] / 16) - 0.3 * B[k] * B[k] * B[k] * (conv[i] * (rc[i] > 0.9 ? 1 : 0.05) + 0.02); // strong field resists the shear (first quench) and is removed by magnetic buoyancy (last term)
         }
       }
@@ -121,7 +127,7 @@
       return { time, omin, omax, bmax, eB: e / N, surfEq: Om[top * NT + eq], surfPole: Om[top * NT + pole], finite: isFinite(e) && isFinite(omin) };
     }
     function setParams(p) { Object.assign(P, p); setup(); dtMax = stable(); }
-    return { NR, NT, rc, re, th, Om, B, A, ur, ut, conv, eta, alp, step, advance, diag, setParams, seedField, get time() { return time; }, get dtMax() { return dtMax; }, params: P };
+    return { NR, NT, rc, re, th, Om, B, A, BR, BT, eta, ur, ut, conv, alp, step, advance, diag, setParams, seedField, get time() { return time; }, get dtMax() { return dtMax; }, params: P };
   }
   g.StarDynamics = { makeDynamics };
 })(typeof self !== 'undefined' ? self : globalThis);

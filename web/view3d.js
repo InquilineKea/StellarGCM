@@ -7,6 +7,7 @@
 varying vec2 v;
 uniform mat3 uCam; uniform float uDist, uAspect, uTime, uW, uPuls, uGran, uGranAmp, uCut, uWindAmp, uWindSpeed, uSpot, uBright;
 uniform vec3 uPhase, uWindCol; uniform sampler2D uTex, uSurf;
+uniform vec4 uSp[14], uFl[7], uLp[60], uLc[10]; // spots (direction, angular radius), flares (direction, brightness), loop points, loop colour and width
 float hash(vec3 p){ p = fract(p * 0.3183099 + .1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float noise(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
   return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
@@ -27,10 +28,13 @@ vec3 surface(vec3 p, vec3 d){
   float ph = uPhase.x + uPhase.y * c2 + uPhase.z * c2 * c2, cs = cos(ph), sn = sin(ph); vec3 q = vec3(p.x * cs + p.z * sn, p.y, -p.x * sn + p.z * cs) / r;
   float gr = 1. - cells(q * uGran + vec3(0., uTime * .05, 0.)), fine = noise(q * uGran * 3.1 + uTime * .11);
   float tex = 1. + uGranAmp * ((gr - .45) * 1.6 + (fine - .5) * .5);
-  float act = sp.r * uSpot, spots = smoothstep(.62, .8, noise(q * 9. + vec3(0., 0., uTime * .003)) * .55 + noise(q * 23.) * .45) * act; // dark spots where the toroidal field is strong
+  float act = sp.r * uSpot, spots = 0.; vec3 pn = p / r, flc = vec3(0.); float rag = 1. + .5 * (noise(q * 60.) - .5);
+  for (int i = 0; i < 14; i++) { float rad = uSp[i].w; if (rad <= 0.) continue; float dd = length(pn - uSp[i].xyz) * rag; // umbra and penumbra of each spot
+    spots = max(spots, max(.5 * smoothstep(rad, rad * .8, dd), .92 * smoothstep(rad * .55, rad * .42, dd))); }
+  for (int i = 0; i < 7; i++) { float I = uFl[i].w; if (I <= 0.) continue; float dd = length(pn - uFl[i].xyz); flc += vec3(1., .95, .88) * I * (2.5 * exp(-dd * dd / .0016) + .35 * exp(-dd * dd / .02)); } // flare ribbons and glow
   float fac = smoothstep(.5, .75, noise(q * 14. + 3.7)) * act * .25;
   vec3 n = normalAt(p); float mu = max(dot(n, -d), 0.), limb = .35 + .65 * pow(mu, .6);
-  return sf.rgb * uBright * tex * limb * (1. - .75 * spots) * (1. + fac * (1. - mu));
+  return sf.rgb * uBright * tex * limb * (1. - spots) * (1. + fac * (1. - mu)) + flc;
 }
 vec3 face(vec3 p, vec3 n){
   float r = length(p), s = clamp(r / rSurf(p), 0., 1.), lat = acos(clamp(p.y / max(r, 1e-6), -1., 1.)) / 3.14159265;
@@ -58,6 +62,12 @@ void main(){
     col += uWindCol * uWindAmp * colm * streak * smoothstep(8., 1., bb); }
   if (tHit > 0.) { vec3 p = ro + rd * tHit; vec3 c = isFace ? face(p, fn) : surface(p, rd); col = mix(col * .35, c, 1.); if (!isFace) col += uWindCol * uWindAmp * .15; }
   else { float b = length(cross(ro, rd)); col += texture2D(uSurf, vec2(.5, .25)).rgb * uBright * .16 * exp(-max(b - uPuls, 0.) * 22.) * step(uPuls * .75, b); } // thin glow at the limb
+  // magnetic loops, prominences and flares above the surface: glow around arcs given as chains of points
+  for (int l = 0; l < 10; l++) { vec4 lc = uLc[l]; if (lc.a <= 0.) continue;
+    for (int k = 0; k < 5; k++) { vec3 a = uLp[l * 6 + k].xyz, u = uLp[l * 6 + k + 1].xyz - a, w0 = ro - a; float A = dot(u, u), Bq = dot(u, rd), Cc = dot(u, w0), D = dot(rd, w0);
+      float sg = clamp((Cc - Bq * D) / max(A - Bq * Bq, 1e-9), 0., 1.), tr = sg * Bq - D; vec3 pc = a + sg * u; float dd = length(ro + rd * tr - pc);
+      if (tr > 0. && (tHit < 0. || tr < tHit + .004) && !inCut(pc)) col += lc.rgb * (exp(-dd * dd / (lc.a * lc.a)) + .12 * exp(-dd * dd / (16. * lc.a * lc.a))); } }
+  for (int i = 0; i < 7; i++) { float I = uFl[i].w; if (I <= 0.) continue; vec3 c = uFl[i].xyz * 1.01; float tr = dot(c - ro, rd), dd = length(ro + rd * tr - c); if ((tHit < 0. || tr < tHit + .02) && !inCut(c)) col += vec3(1., .93, .85) * I * .5 * exp(-dd * dd / .004); }
   gl_FragColor = vec4(pow(col, vec3(.85)), 1.);
 }`;
   function make(canvas) {
@@ -67,11 +77,11 @@ void main(){
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr)); gl.useProgram(pr);
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const U = {}; for (const n of ['uCam', 'uDist', 'uAspect', 'uTime', 'uW', 'uPuls', 'uGran', 'uGranAmp', 'uCut', 'uWindAmp', 'uWindSpeed', 'uSpot', 'uBright', 'uPhase', 'uWindCol', 'uTex', 'uSurf']) U[n] = gl.getUniformLocation(pr, n);
+    const U = {}; for (const n of ['uCam', 'uDist', 'uAspect', 'uTime', 'uW', 'uPuls', 'uGran', 'uGranAmp', 'uCut', 'uWindAmp', 'uWindSpeed', 'uSpot', 'uBright', 'uPhase', 'uWindCol', 'uTex', 'uSurf', 'uSp', 'uFl', 'uLp', 'uLc']) U[n] = gl.getUniformLocation(pr, n);
     const tex = (unit) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); return t; };
     const tInt = tex(0), tSurf = tex(1); gl.uniform1i(U.uTex, 0); gl.uniform1i(U.uSurf, 1);
-    const S = { yaw: 0.75, pitch: 0.42, dist: 3.4, w: 0, puls: 1, gran: 30, granAmp: 0.2, cut: 1, windAmp: 0, windSpeed: 1, windCol: [1, 1, 1], spot: 1, bright: 1, phase: [0, 0, 0], time: 0 };
+    const S = { yaw: 0.75, pitch: 0.42, dist: 3.4, w: 0, puls: 1, gran: 30, granAmp: 0.2, cut: 1, windAmp: 0, windSpeed: 1, windCol: [1, 1, 1], spot: 1, bright: 1, phase: [0, 0, 0], time: 0, sp: new Float32Array(56), fl: new Float32Array(28), lp: new Float32Array(240), lc: new Float32Array(40) };
     function setInterior(data, w, h) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tInt); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data); }
     function setSurface(data, w) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tSurf); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, data); }
     function draw() {
@@ -81,7 +91,7 @@ void main(){
       // camera basis (columns: right, up, back), orbiting the star about its rotation axis (y)
       gl.uniformMatrix3fv(U.uCam, false, new Float32Array([cy, 0, -sy, -sy * sp, cp, -cy * sp, sy * cp, sp, cy * cp]));
       gl.uniform1f(U.uDist, S.dist); gl.uniform1f(U.uAspect, w / h); gl.uniform1f(U.uTime, S.time); gl.uniform1f(U.uW, S.w); gl.uniform1f(U.uPuls, S.puls); gl.uniform1f(U.uGran, S.gran); gl.uniform1f(U.uGranAmp, S.granAmp);
-      gl.uniform1f(U.uCut, S.cut); gl.uniform1f(U.uWindAmp, S.windAmp); gl.uniform1f(U.uWindSpeed, S.windSpeed); gl.uniform1f(U.uSpot, S.spot); gl.uniform1f(U.uBright, S.bright); gl.uniform3fv(U.uPhase, S.phase); gl.uniform3fv(U.uWindCol, S.windCol);
+      gl.uniform1f(U.uCut, S.cut); gl.uniform1f(U.uWindAmp, S.windAmp); gl.uniform1f(U.uWindSpeed, S.windSpeed); gl.uniform1f(U.uSpot, S.spot); gl.uniform1f(U.uBright, S.bright); gl.uniform3fv(U.uPhase, S.phase); gl.uniform3fv(U.uWindCol, S.windCol); gl.uniform4fv(U.uSp, S.sp); gl.uniform4fv(U.uFl, S.fl); gl.uniform4fv(U.uLp, S.lp); gl.uniform4fv(U.uLc, S.lc);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     let drag = null;

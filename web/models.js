@@ -116,7 +116,8 @@
     const lr = o.rho.map(Math.log), co = o.conv_.coriolis;
     return { rin, zones: zs.map(z => ({ r0: z.r0, r1: z.r1, conv: z.conv })), interfaces: main.filter(t => t.r > rin).map(t => ({ r: t.r, d: t.dov + 0.02 })),
       rho: (r) => Math.exp(interp(lx, lr, r)), vconv: (r) => interp(lx, o.vconv, r), hp: (r) => interp(lx, o.hp, r), coriolis: co, ovs: Math.max(0.01, ...o.tach.map(t => t.dov)),
-      COm: Math.min(1500, Math.max(150, 480 * Math.sqrt(Math.max(co, 0.01)))), Rm: 0.5 };
+      COm: Math.min(1500, Math.max(150, 480 * Math.sqrt(Math.max(co, 0.01)))), Rm: 0.5,
+      MX: Math.min(2, 6 / Math.max(co, 0.1)) }; // Maxwell stress against turbulent viscous stress for a field in balance with convection: about 3 v / (l Omega)
   }
   g.StarModels = { KEYS, DEF, compOf, star, reach, withOmega, sstep, analyse, flowInput, roche, interp };
 })(typeof self !== 'undefined' ? self : globalThis);
