@@ -1,11 +1,12 @@
 // Structure solver in a worker: walks from the current converged model to the requested parameters and returns the analysed star.
 importScripts('opacity-data.js', 'physics.js', 'structure.js', 'models.js', 'seismo.js');
-const SM = self.StarModels, C = self.StarPhys.C;
+const SM = self.StarModels, C = self.StarPhys.C; let mesh = null, meshFor = -1; // the fine mesh of the last star analysed for oscillations
 function build(p, u, giant) { const st = SM.star(giant ? p : SM.withOmega(p, u), giant ? false : undefined), o = SM.analyse(st.profile(u), p, giant); delete o.conv_.zone; return o; }
 onmessage = (e) => {
   const m = e.data, t0 = Date.now();
   try {
-    if (m.cmd === 'seismo') { const st = SM.star(m.giant ? m.p : SM.withOmega(m.p, m.u), m.giant ? false : undefined); postMessage({ id: m.id, ok: true, seis: self.StarSeismo.analyse(st.profile(m.u, 0.012), { lmax: m.giant ? 0 : 3 }), ms: Date.now() - t0 }); return; }
+    if (m.cmd === 'seismo') { const st = SM.star(m.giant ? m.p : SM.withOmega(m.p, m.u), m.giant ? false : undefined); const pr = st.profile(m.u, 0.012); mesh = self.StarSeismo.prepare(pr); meshFor = m.id; postMessage({ id: m.id, ok: true, seis: self.StarSeismo.analyse(pr, { lmax: m.giant ? 0 : 3, mesh }), ms: Date.now() - t0 }); return; }
+    if (m.cmd === 'mode') { if (!mesh || meshFor !== m.star) { postMessage({ id: m.id, ok: false, shape: true }); return; } postMessage({ id: m.id, ok: true, shape: self.StarSeismo.modeShape(mesh, m.l, m.nu), l: m.l, nu: m.nu }); return; }
     if (m.cmd === 'fit') { // mass and radius from the seismic scaling relations, then the core hydrogen (age) that gives the model that radius
       const Ms = Math.pow(m.numax / 3090, 3) * Math.pow(m.dnu / 135.1, -4) * Math.pow(m.teff / 5777, 1.5), Rs = m.numax / 3090 * Math.pow(m.dnu / 135.1, -2) * Math.sqrt(m.teff / 5777), fit = { M: Ms, R: Rs, ok: false };
       if (!(Ms > 0.3 && Ms < 40)) { postMessage({ id: m.id, ok: false, fit }); return; }

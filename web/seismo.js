@@ -74,7 +74,7 @@
       a = b; fa = fb; } return out; }
   // ---- everything for one star ---------------------------------------------------------------------------------------------------------
   function analyse(pr, opt) {
-    opt = opt || {}; const m = prepare(pr), n = m.n, Ms = m.M / C.Msun, Rs = m.R / C.Rsun, out = { warn: [] };
+    opt = opt || {}; const m = opt.mesh || prepare(pr), n = m.n, Ms = m.M / C.Msun, Rs = m.R / C.Rsun, out = { warn: [] };
     out.dnuScal = 135.1 * Math.sqrt(Ms / (Rs * Rs * Rs)); out.numax = 3090 * Ms / (Rs * Rs) / Math.sqrt(m.Teff / 5777); out.T = m.T; out.dnuAs = MU / (2 * m.T); out.nuAc = m.nuAc * MU; out.nuDyn = m.nuDyn * MU;
     // gravity-mode cavity: the stable region with the largest integral of N / r
     { let best = 0, cur = 0, i0 = 0, bi = [0, 0], nmax = 0; for (let i = 1; i < n; i++) { const ok = m.N2[i] > 0 && m.N2[i - 1] > 0 && m.x[i] < 0.98; if (ok) { if (!cur) i0 = i - 1; cur += 0.5 * (Math.sqrt(m.N2[i]) + Math.sqrt(m.N2[i - 1])) * (m.lx[i] - m.lx[i - 1]); } if (!ok || i === n - 1) { if (cur > best) { best = cur; bi = [i0, i - 1]; } cur = 0; } }
@@ -105,5 +105,16 @@
     { const ks = Math.max(1, Math.floor(n / 400)), x = [], c = [], N = [], G = []; for (let i = 0; i < n; i += ks) { x.push(m.x[i]); c.push(m.c[i] / 1e5); N.push(Math.sqrt(Math.max(m.N2[i], 0)) / (2 * Math.PI) * MU); G.push(m.G1[i]); } out.prof = { x, c, N, G1: G }; }
     return out;
   }
-  g.StarSeismo = { prepare, analyse, radial, nonradial, eigen };
+  // One mode's displacement with depth, thinned: xr = radial displacement over its surface value, xh = horizontal likewise,
+  // er = r sqrt(rho) xi_r scaled to a largest value of 1 (shows where the mode's energy sits), nodes = zeros of xi_r.
+  function modeShape(m, l, nu, xfit) {
+    const n = m.n, w2 = m.w2of(nu * 1e-6), xr = new Float64Array(n), xh = new Float64Array(n);
+    if (l === 0) { const rec = { z: new Float64Array(n), p: new Float64Array(n) }; radial(m, w2, rec); for (let i = 0; i < n; i++) xr[i] = rec.z[i] * m.x[i]; }
+    else { let ifit = 0; while (ifit < n - 2 && m.x[ifit] < (xfit || 0.35)) ifit++; const e = eigen(m, l, w2, ifit); for (let i = 0; i < n; i++) { xr[i] = e.y1[i] * m.x[i]; xh[i] = e.y2[i] * m.x[i] / (m.c1[i] * w2); } }
+    const s = xr[n - 1] || 1, ks = Math.max(1, Math.floor(n / 500)), o = { x: [], xr: [], xh: [], er: [], nodes: 0 }; let em = 1e-300; for (let i = 1; i < n; i++) if (xr[i] * xr[i - 1] < 0) o.nodes++;
+    for (let i = 0; i < n; i++) em = Math.max(em, Math.abs(m.x[i] * Math.sqrt(m.rho[i]) * xr[i]));
+    for (let i = 0; i < n; i += ks) { o.x.push(m.x[i]); o.xr.push(xr[i] / s); o.xh.push(xh[i] / s); o.er.push(m.x[i] * Math.sqrt(m.rho[i]) * xr[i] / em); }
+    return o;
+  }
+  g.StarSeismo = { prepare, analyse, radial, nonradial, eigen, modeShape };
 })(typeof self !== 'undefined' ? self : globalThis);

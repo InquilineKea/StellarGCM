@@ -43,7 +43,7 @@
 
   // ---- workers ---------------------------------------------------------------------------------------------------------------------
   const solver = new Worker('solver-worker.js'), seisW = new Worker('solver-worker.js'), flow = new Worker('flow-worker.js'), waiting = {};
-  let seisId = 0; seisW.onmessage = (e) => { const m = e.data; if (m.id !== seisId) return; cur.seis = m.ok ? m.seis : null; cur.seisErr = m.ok ? '' : (m.error || 'failed'); drawSeis(); dirtyCharts = true; };
+  let seisId = 0; seisW.onmessage = (e) => { const m = e.data; if (m.shape !== undefined) { if (m.id === modeReq && m.ok) { view.modeFn = m.shape; const N = 256, d = new Uint8Array(N * 4); for (let i = 0; i < N; i++) { d[i * 4] = 127.5 + 127.5 * clamp(interp(m.shape.x, m.shape.er, (i + 0.5) / N), -1, 1); d[i * 4 + 3] = 255; } view.setMode(d, N); drawMode(); } return; } if (m.id !== seisId) return; cur.seis = m.ok ? m.seis : null; cur.seisErr = m.ok ? '' : (m.error || 'failed'); drawSeis(); dirtyCharts = true; };
   function ask(msg) { return new Promise((res) => { const id = ++reqId; waiting[id] = res; solver.postMessage(Object.assign({ id }, msg)); }); }
   solver.onmessage = (e) => { const m = e.data; if (m.progress !== undefined) { $('status').textContent = 'solving… ' + Math.round(m.progress * 100) + '%'; return; } const r = waiting[m.id]; delete waiting[m.id]; if (r) r(m); };
   flow.onmessage = (e) => { const m = e.data; if (m.gen !== gen) return; if (m.kind === 'ready') flowInfo = m; else if (m.kind === 'snap') { snap = m; dirtyTex = true; onSnap(); } else if (m.kind === 'blowup') $('status').textContent = 'The flow model became unstable; lower a flow slider and pick the star again.'; };
@@ -51,7 +51,7 @@
 
   // ---- star selection and solving -------------------------------------------------------------------------------------------------
   function adopt(m, key) { cur.p = m.p; cur.u = m.u; cur.giant = m.giant; cur.star = m.star; if (key) cur.key = key; try { sessionStorage.setItem('stellar-observatory-model-v1', JSON.stringify({ key: cur.key || 'sun', star: { M: m.star.M, L: m.star.L.at(-1), rot: m.star.rot } })); } catch(e) {} $('observe').href = 'observatory.html?current=1&star=' + encodeURIComponent(cur.key || 'sun'); const n = m.star.L.length; cur.Lgiant = m.star.L[n - 1] / Lsun; syncSliders(); refreshStar(); startFlow();
-    cur.seis = null; cur.seisErr = ''; seisId++; seisW.postMessage({ cmd: 'seismo', id: seisId, p: m.p, u: m.u, giant: m.giant }); drawSeis(); }
+    cur.seis = null; cur.seisErr = ''; view.modeSel = null; view.modeFn = null; drawMode(); seisId++; seisW.postMessage({ cmd: 'seismo', id: seisId, p: m.p, u: m.u, giant: m.giant }); drawSeis(); }
   async function pick(key) {
     $('status').textContent = 'loading…'; const d = self.PRESET_DATA[key]; if (!cache[key]) cache[key] = await ask({ cmd: 'load', p: d.p, u: d.u, giant: d.giant });
     adopt(cache[key], key); $('blurb').textContent = PRESETS.find((q) => q[0] === key)[2]; $('status').textContent = 'ready';
@@ -259,7 +259,7 @@
       plot($('csound'), { series: ser2, x0: 0, x1: 1, ylog: true, decades: 2.5, bands: zoneBands(st, (i) => st.x[i]), xlabel: 'fraction of radius', ylabel: 'km/s' });
       let worst = 0, wx = 0, sum = 0, n = 0; for (let i = 0; i < sx.length; i++) if (sx[i] > 0.05 && sx[i] < 0.95) { const d = interp(se.prof.x, se.prof.c, sx[i]) / sc[i] - 1; sum += d * d; n++; if (Math.abs(d) > Math.abs(worst)) { worst = d; wx = sx[i]; } }
       $('soundnote').textContent = cur.key === 'sun' ? 'Between 5% and 95% of the radius this model differs from the reference solar model by ' + fmt(Math.sqrt(sum / n) * 100, 2) + '% on average, most at ' + (wx * 100).toFixed(0) + '% of the radius (' + (worst > 0 ? '+' : '') + fmt(worst * 100, 2) + '%).' : 'The dashed line is the Sun, for scale.'; }
-    const ms = $('mode'), keep = ms.value; ms.innerHTML = '<option value="">none</option>' + (se.fund ? '<option value="0,0">radial (whole star swells and shrinks)</option>' : '') + [[1, 0], [1, 1], [2, 0], [2, 1], [2, 2], [3, 0], [3, 2], [3, 3]].map(([l, m]) => '<option value="' + l + ',' + m + '">degree ' + l + ', order ' + m + '</option>').join(''); ms.value = keep; if (ms.value !== keep) ms.value = '';
+    modeMenus();
   }
   // rotational splitting of the modes near the frequency of maximum power, from the flow model's rotation (kernel of Hansen, Cox & Van Horn 1977 as written by Christensen-Dalsgaard)
   const plm = (l, m, t) => { const c = Math.cos(t), s = Math.sin(t); return l === 1 ? (m ? s : c) : l === 2 ? (m === 0 ? (3 * c * c - 1) / 2 : m === 1 ? 3 * c * s : 3 * s * s) : (m === 0 ? (5 * c * c * c - 3 * c) / 2 : m === 1 ? 1.5 * s * (5 * c * c - 1) : m === 2 ? 15 * c * s * s : 15 * s * s * s); };
@@ -282,6 +282,28 @@
     if (!m.ok) { $('status').textContent = 'ready'; el.textContent = f ? 'The scaling relations give ' + fmt(f.M, 3) + ' Suns and ' + fmt(f.R, 3) + ' solar radii, which the model could not reach from this star. Try starting from a preset nearer in mass.' : 'The fit failed.'; return; }
     adopt(m); $('status').textContent = 'fitted in ' + (m.ms / 1000).toFixed(1) + ' s';
     el.textContent = 'Scaling relations: ' + fmt(f.M, 3) + ' Suns, ' + fmt(f.R, 3) + ' solar radii. Model: radius ' + fmt(f.Rmodel, 3) + ' with core hydrogen left ' + fmt(f.Xc, 3) + (f.ok ? '.' : ' (the radius could not be matched by changing the core hydrogen alone).') + ' Compare the model\'s own large separation above with the value you entered.';
+  }
+  // ---- the chosen oscillation mode: menus, its shape with depth -------------------------------------------------------------------------
+  let modeReq = 0;
+  function modeMenus(changed) {
+    const se = cur.seis, dg = $('mdeg'), keep = dg.value, have = se ? [0, 1, 2, 3].filter((l) => se.modes.some((q) => q.l === l)) : [];
+    dg.innerHTML = '<option value="">none</option>' + have.map((l) => '<option value="' + l + '">' + (l ? 'degree ' + l + (l === 1 ? ' (two halves)' : l === 2 ? ' (four sectors or bands)' : '') : 'radial (whole star swells and shrinks)') + '</option>').join(''); dg.value = keep; if (dg.value !== keep) dg.value = '';
+    const l = dg.value === '' ? -1 : +dg.value, show = l >= 0; $('mnl').hidden = !show; $('mml').hidden = !(l > 0); $('mhint').hidden = !show; if (!show) { view.modeSel = null; view.modeFn = null; drawMode(); return; }
+    const list = se.modes.filter((q) => q.l === l), mn = $('mn'), kn = mn.value; mn.innerHTML = list.map((q, i) => '<option value="' + i + '">' + (l === 0 || q.ng === 0 ? 'overtone ' + q.n : 'mixed mode') + ' · ' + fmt(q.nu, 4) + ' µHz · ' + per(q.nu) + '</option>').join('');
+    if (changed || !(kn in list)) { let b = 0; const t = se.numax < se.nuAc && l > 0 ? se.numax : list[0].nu; list.forEach((q, i) => { if (Math.abs(q.nu - t) < Math.abs(list[b].nu - t)) b = i; }); mn.value = b; } else mn.value = kn;
+    const mm = $('mm'), km = mm.value; mm.innerHTML = ''; for (let m = -l; m <= l; m++) mm.innerHTML += '<option value="' + m + '">' + m + (m === 0 ? ' (bands, standing)' : m > 0 ? ' (runs with the rotation)' : ' (runs against the rotation)') + '</option>'; mm.value = changed || Math.abs(+km) > l || km === '' ? Math.min(l, 1) : km;
+    pickMode();
+  }
+  function pickMode() { const se = cur.seis, l = +$('mdeg').value, q = se && se.modes.filter((v) => v.l === l)[+$('mn').value]; if (!q || $('mdeg').value === '') return; view.modeSel = [l, l ? +$('mm').value : 0, q]; view.modeFn = null; modeReq = ++reqId; seisW.postMessage({ cmd: 'mode', id: modeReq, star: seisId, l, nu: q.nu }); drawMode(); }
+  function drawMode() {
+    const cv = $('cmode'), f = view && view.modeFn, sel = view && view.modeSel, st = cur.star; if (!cv) return;
+    if (!f || !sel || !st) { plot(cv, { series: [], x0: 0, x1: 1, y0: -1, y1: 1, xlabel: sel ? 'computing the mode…' : 'no mode chosen' }); $('modenote').textContent = sel ? 'Computing the mode…' : 'Pick an oscillation in the left panel to see how it moves the star at each depth.'; return; }
+    const q = sel[2], mx = Math.max(...f.xr.map(Math.abs)), hx = Math.max(...f.xh.map(Math.abs), 1e-30), ser = [{ x: f.x, y: f.er, color: '#ffd27a', label: 'in-and-out, by energy' }, { x: f.x, y: f.xr.map((v) => v / mx), color: '#67a9cf', dash: [3, 3], label: 'in-and-out' }];
+    if (sel[0] > 0) ser.push({ x: f.x, y: f.xh.map((v) => v / Math.max(mx, hx)), color: '#b06cff', dash: [1, 3], label: 'sideways' });
+    plot(cv, { series: ser, x0: 0, x1: 1, y0: -1.1, y1: 1.25, bands: zoneBands(st, (i) => st.x[i]), xlabel: 'fraction of radius (shaded: convective)' });
+    let half = 0, tot = 0; for (let i = 1; i < f.x.length; i++) tot += f.er[i] * f.er[i] * (f.x[i] - f.x[i - 1]); for (let i = 1, a = 0; i < f.x.length; i++) { a += f.er[i] * f.er[i] * (f.x[i] - f.x[i - 1]); if (a >= 0.5 * tot) { half = f.x[i]; break; } }
+    let sp = ''; if (sel[0] > 0 && sel[1] !== 0 && snap && cur.seis && isFinite(st.rot.period)) { const k = cur.seis.kern.find((v) => v.l === sel[0] && Math.abs(v.nu - q.nu) < 1e-6); if (k) sp = ' Rotation shifts this order by ' + fmt(sel[1] * splitOf(k, Math.abs(sel[1]), true) * 1e9 / (st.rot.period * 86400), 3) + ' nHz.'; }
+    $('modenote').textContent = (sel[0] ? 'Degree ' + sel[0] + ', order ' + sel[1] : 'Radial mode') + ', ' + fmt(q.nu, 5) + ' µHz (one swing every ' + per(q.nu) + '), ' + f.nodes + ' node shell' + (f.nodes === 1 ? '' : 's') + ' where the in-and-out motion vanishes. Half of the mode\'s energy lies inside ' + (half * 100).toFixed(0) + '% of the radius.' + (sel[0] > 0 && q.ng > 0 ? ' It is a mixed mode: a sound wave in the envelope joined to a gravity wave in the stable core.' : '') + sp + ' On screen one swing takes 3 seconds.';
   }
   function drawHR() {
     const xs = [], ys = [], texts = []; for (const [k, name] of PRESETS) { const c = cache[k]; if (!c) continue; const s = c.star; xs.push(s.Teff); ys.push(s.L[s.L.length - 1] / Lsun); texts.push({ s: name.split(' (')[0], x: s.Teff, y: s.L[s.L.length - 1] / Lsun, dx: 5, dy: -5, color: '#8f9bb3' }); }
@@ -359,7 +381,7 @@
     for (const [k, n] of PRESETS) { const o = document.createElement('option'); o.value = k; o.textContent = n; $('preset').appendChild(o); } for (const [k, n] of FIELDS) { const o = document.createElement('option'); o.value = k; o.textContent = n; $('field').appendChild(o); } for (const [k, n] of PROFS) { const o = document.createElement('option'); o.value = k; o.textContent = n; $('prof').appendChild(o); }
     for (const [k, label, lo, hi, log] of SL) sEl[k] = mkSlider($('sliders'), k, label, lo, hi, log, { change: (v) => onStruct(k, v) });
     for (const [k, label, lo, hi, v0] of FSL) { const s = mkSlider($('fsliders'), k, label, lo, hi, k === 'speed', { input: (v) => { if (k === 'speed') flow.postMessage({ cmd: 'speed', speed: v }); else { fpar[k] = v; flow.postMessage({ cmd: 'params', params: fpar }); } } }); s.set(v0); } flow.postMessage({ cmd: 'speed', speed: 0.04 });
-    $('fitgo').onclick = fitStar; $('mode').onchange = () => { const v = $('mode').value; view.modeSel = v ? v.split(',').map(Number) : null; }; $('preset').onchange = () => pick($('preset').value); $('field').onchange = () => { dirtyTex = true; legend(); }; $('stretch').onchange = () => { dirtyTex = true; }; $('cut').onchange = () => { view.S.cut = $('cut').checked ? 1 : 0; };
+    $('fitgo').onclick = fitStar; $('mdeg').onchange = () => modeMenus(true); $('mn').onchange = $('mm').onchange = pickMode; $('preset').onchange = () => pick($('preset').value); $('field').onchange = () => { dirtyTex = true; legend(); }; $('stretch').onchange = () => { dirtyTex = true; }; $('cut').onchange = () => { view.S.cut = $('cut').checked ? 1 : 0; };
     $('prof').onchange = $('xaxis').onchange = () => { dirtyCharts = true; }; $('tsel').onchange = () => { slope.reset(); dirtyCharts = true; }; $('pause').onclick = () => { running = !running; $('pause').textContent = running ? 'Pause' : 'Run'; flow.postMessage({ cmd: 'run', run: running }); }; $('seed').onclick = () => flow.postMessage({ cmd: 'seed', amp: 0.5 });
     const q = new URLSearchParams(location.search), first = self.PRESET_DATA[q.get('star')] ? q.get('star') : 'sun'; $('preset').value = first; if (q.get('field')) $('field').value = q.get('field'); if (q.get('stretch')) $('stretch').checked = true;
     pick(first).then(async () => { for (const [k] of PRESETS) { if (!cache[k]) { const d = self.PRESET_DATA[k]; cache[k] = await ask({ cmd: 'load', p: d.p, u: d.u, giant: d.giant }); dirtyCharts = true; } } });
@@ -369,12 +391,11 @@
       if (st) { const anim = $('spin').checked;
         if (anim) { S.time += dt; if (isFinite(view.spinPeriod)) { const w = 2 * Math.PI / view.spinPeriod * dt / Math.max(view.phaseRate[0], 0.2); for (let i = 0; i < 3; i++) S.phase[i] = (S.phase[i] + w * view.phaseRate[i]) % (2 * Math.PI * 1000); } }
         let tf = 1; if (st.puls && anim) { pphase = (pphase + dt / view.pulsPeriod) % 1; const s = pulsShape(pphase, st.puls); S.puls = s.r; tf = s.t; } else S.puls = 1;
-        if (view.modeSel && view.modeSel[0] === 0) tf *= 1 - 0.04 * Math.sin((view.mphase || 0) + 1.2); // radial mode: hottest a little before smallest
         if (Math.abs(tf - view.tfac) > 0.003) { view.tfac = tf; dirtyTex = true; }
         if (dirtyTex && now - lastTex > (st.puls ? 60 : 150)) { buildTextures(); dirtyTex = false; lastTex = now; }
-        if (view.modeSel) { view.mphase = ((view.mphase || 0) + dt * 2 * Math.PI / 3) % (2 * Math.PI); const [l, m] = view.modeSel; if (l === 0) { S.puls *= 1 + 0.03 * Math.sin(view.mphase); S.mode = [0, 0, 0, 0]; } else S.mode = [l, m, 0.3, view.mphase]; } else S.mode = [0, 0, 0, 0];
+        if (view.modeSel && view.modeFn) { if (anim) view.mphase = ((view.mphase || 0) + dt * 2 * Math.PI / 3) % (2 * Math.PI); S.mode = [view.modeSel[0], view.modeSel[1], 1, view.mphase || 0]; } else S.mode = [0, 0, 0, 0];
         activity(dt, anim); view.draw();
-        if (dirtyCharts && now - lastChart > 300) { lastChart = now; dirtyCharts = false; drawProfile(); drawFlowCharts(); drawSplit(); drawShear(); slope.draw($('cslope')); bfly.draw($('cbfly')); drawSpots(); drawLight(); drawHR(); }
+        if (dirtyCharts && now - lastChart > 300) { lastChart = now; dirtyCharts = false; drawProfile(); drawFlowCharts(); drawSplit(); drawShear(); drawMode(); slope.draw($('cslope')); bfly.draw($('cbfly')); drawSpots(); drawLight(); drawHR(); }
         const td = st.conv_.tdiff; $('overlay').innerHTML = (isFinite(st.rot.period) ? 'One turn shown every ' + view.spinPeriod.toFixed(0) + ' s (real: ' + fmt(st.rot.period) + ' days). ' : '') + (st.puls ? 'One pulsation every ' + view.pulsPeriod + ' s (real: ' + fmt(st.puls.period) + ' days). ' : '') +
           (snap ? '<br>' + (snap.warm ? 'Spinning up the flow model at full speed. ' : '') + 'Flow model time: ' + snap.time.toFixed(3) + ' diffusion times' + (isFinite(td) ? ' (one is roughly ' + fmt(td, 2) + ' years)' : '') + '; strongest field ' + fmt(snap.diag.bmax, 2) + ' × the field in balance with convection.' : '');
       }

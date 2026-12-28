@@ -109,7 +109,10 @@ corona.
   temperature; mass and radius come from the scaling relations and the core hydrogen is changed
   until the model has that radius. `tools/fit.js` fits two parameters to chosen targets from the
   command line.
-- A chosen mode's pattern (degree up to 3) can be shown on the 3D surface.
+- Any computed mode can be shown on the 3D star: pick degree, overtone and order. The surface
+  bulges and changes colour with the pattern (exaggerated), the cut faces show the motion with
+  depth as node shells, and a chart plots the displacement against radius. Orders with the
+  rotation and against it run in opposite directions.
 - The Sun preset is calibrated (`node tools/fit.js sun alpha,Xc R=1,L=1`). Against the measured
   solar frequencies of Broomhall et al. 2009 (BiSON, `web/seismo-data.js`), 81 modes of degree 0
   to 3 match with differences from −4 µHz at low frequency to +31 µHz at high frequency (root

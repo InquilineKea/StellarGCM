@@ -6,7 +6,7 @@
   const FS = `precision highp float;
 varying vec2 v;
 uniform mat3 uCam; uniform float uDist, uAspect, uTime, uW, uPuls, uGran, uGranAmp, uCut, uWindAmp, uWindSpeed, uSpot, uBright;
-uniform vec3 uPhase, uWindCol; uniform sampler2D uTex, uSurf;
+uniform vec3 uPhase, uWindCol; uniform sampler2D uTex, uSurf, uModeT;
 uniform vec4 uMode; // oscillation pattern on the surface: degree l, order m, amplitude, phase
 uniform vec4 uSp[14], uFl[7], uLp[60], uLc[10]; // spots (direction, angular radius), flares (direction, brightness), loop points, loop colour and width
 float hash(vec3 p){ p = fract(p * 0.3183099 + .1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -18,7 +18,11 @@ float cells(vec3 x){ vec3 i = floor(x), f = fract(x); float d = 9.; // distance 
   return sqrt(d); }
 float roche(float s){ float a = uW * s; if (a < .35) { float k = 4. * a * a / 27.; return 1. + k + 3. * k * k + 12. * k * k * k; } return 3. / a * cos((3.14159265 + acos(a)) / 3.); } // radius / polar radius
 float rEq(){ return roche(1.); }
-float rSurf(vec3 p){ float s = length(p.xz) / max(length(p), 1e-6); return roche(s) / rEq() * uPuls; }
+float plm(float ct){ float st = sqrt(max(1. - ct * ct, 0.)); int l = int(uMode.x + .5), m = int(abs(uMode.y) + .5); // associated Legendre functions, scaled to peak near 1
+  if (l == 0) return 1.; if (l == 1) return m == 0 ? ct : st; if (l == 2) return m == 0 ? (3. * ct * ct - 1.) * .5 : m == 1 ? 2. * ct * st : st * st;
+  return m == 0 ? (5. * ct * ct * ct - 3. * ct) * .5 : m == 1 ? .65 * st * (5. * ct * ct - 1.) : m == 2 ? 2.6 * ct * st * st : st * st * st; }
+float modeAt(vec3 p){ if (uMode.z <= 0.) return 0.; float r = max(length(p), 1e-6); return plm(p.y / r) * cos(uMode.y * (atan(p.z, p.x) - uPhase.x) - uMode.w); } // pattern turning with the star
+float rSurf(vec3 p){ float s = length(p.xz) / max(length(p), 1e-6); return roche(s) / rEq() * uPuls * (1. + .045 * uMode.z * modeAt(p)); }
 float sdf(vec3 p){ return length(p) - rSurf(p); }
 vec3 normalAt(vec3 p){ vec2 e = vec2(.002, 0.); return normalize(vec3(sdf(p + e.xyy) - sdf(p - e.xyy), sdf(p + e.yxy) - sdf(p - e.yxy), sdf(p + e.yyx) - sdf(p - e.yyx))); }
 bool inCut(vec3 p){ return uCut > .5 && p.x > 0. && p.y > 0. && p.z > 0.; }
@@ -34,10 +38,7 @@ vec3 surface(vec3 p, vec3 d){
     spots = max(spots, max(.5 * smoothstep(rad, rad * .8, dd), .92 * smoothstep(rad * .55, rad * .42, dd))); }
   for (int i = 0; i < 7; i++) { float I = uFl[i].w; if (I <= 0.) continue; float dd = length(pn - uFl[i].xyz); flc += vec3(1., .95, .88) * I * (2.5 * exp(-dd * dd / .0016) + .35 * exp(-dd * dd / .02)); } // flare ribbons and glow
   float fac = smoothstep(.5, .75, noise(q * 14. + 3.7)) * act * .25;
-  float osc = 0.; if (uMode.z > 0.) { float st = sqrt(max(1. - ct * ct, 0.)), P = 1.; int l = int(uMode.x + .5), m = int(uMode.y + .5); // associated Legendre functions, scaled to peak near 1
-    if (l == 1) P = m == 0 ? ct : st; else if (l == 2) P = m == 0 ? (3. * ct * ct - 1.) * .5 : m == 1 ? 2. * ct * st : st * st;
-    else if (l == 3) P = m == 0 ? (5. * ct * ct * ct - 3. * ct) * .5 : m == 1 ? .65 * st * (5. * ct * ct - 1.) : m == 2 ? 2.6 * ct * st * st : st * st * st;
-    osc = uMode.z * P * cos(uMode.y * atan(q.z, q.x) - uMode.w); }
+  float osc = .3 * uMode.z * modeAt(p);
   vec3 n = normalAt(p); float mu = max(dot(n, -d), 0.), limb = .35 + .65 * pow(mu, .6);
   return sf.rgb * (1. + osc * vec3(1.2, .2, -1.)) * uBright * tex * limb * (1. - spots) * (1. + fac * (1. - mu)) + flc;
 }
@@ -46,7 +47,9 @@ vec3 face(vec3 p, vec3 n){
   vec4 c = texture2D(uTex, vec2(s, lat));
   float m = 1.; if (c.a > .5) { float k = cells(p * 26. + vec3(0., uTime * .12, 0.)); m = .78 + .45 * (1. - k); } // overturning cells in convective layers
   float sh = .82 + .18 * abs(n.y) + .08 * abs(n.x); float rim = smoothstep(.992, 1., s);
-  return c.rgb * m * sh * (1. - .5 * rim);
+  vec3 col = c.rgb * m * sh * (1. - .5 * rim);
+  if (uMode.z > 0.) { float v = (texture2D(uModeT, vec2(s, .5)).r * 2. - 1.) * modeAt(p) * uMode.z; col = mix(col * .55, v > 0. ? vec3(1., .45, .2) : vec3(.25, .6, 1.), clamp(abs(v) * 1.6, 0., .9)); } // the mode's motion with depth
+  return col;
 }
 void main(){
   vec3 ro = uCam * vec3(0., 0., uDist), rd = normalize(uCam * vec3(v.x * uAspect * .42, v.y * .42, -1.));
@@ -82,10 +85,11 @@ void main(){
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr)); gl.useProgram(pr);
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const U = {}; for (const n of ['uCam', 'uDist', 'uAspect', 'uTime', 'uW', 'uPuls', 'uGran', 'uGranAmp', 'uCut', 'uWindAmp', 'uWindSpeed', 'uSpot', 'uBright', 'uPhase', 'uWindCol', 'uTex', 'uSurf', 'uSp', 'uFl', 'uLp', 'uLc', 'uMode']) U[n] = gl.getUniformLocation(pr, n);
+    const U = {}; for (const n of ['uCam', 'uDist', 'uAspect', 'uTime', 'uW', 'uPuls', 'uGran', 'uGranAmp', 'uCut', 'uWindAmp', 'uWindSpeed', 'uSpot', 'uBright', 'uPhase', 'uWindCol', 'uTex', 'uSurf', 'uSp', 'uFl', 'uLp', 'uLc', 'uMode', 'uModeT']) U[n] = gl.getUniformLocation(pr, n);
     const tex = (unit) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); return t; };
-    const tInt = tex(0), tSurf = tex(1); gl.uniform1i(U.uTex, 0); gl.uniform1i(U.uSurf, 1);
+    const tInt = tex(0), tSurf = tex(1), tMode = tex(2); gl.uniform1i(U.uTex, 0); gl.uniform1i(U.uSurf, 1); gl.uniform1i(U.uModeT, 2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 255]));
+    function setMode(data, w) { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, tMode); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, data); }
     const S = { yaw: 0.75, pitch: 0.42, dist: 3.4, w: 0, puls: 1, gran: 30, granAmp: 0.2, cut: 1, windAmp: 0, windSpeed: 1, windCol: [1, 1, 1], spot: 1, bright: 1, phase: [0, 0, 0], time: 0, sp: new Float32Array(56), fl: new Float32Array(28), lp: new Float32Array(240), lc: new Float32Array(40), mode: [0, 0, 0, 0] };
     function setInterior(data, w, h) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tInt); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data); }
     function setSurface(data, w) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tSurf); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, data); }
@@ -104,7 +108,7 @@ void main(){
     canvas.addEventListener('pointermove', (e) => { if (!drag) return; S.yaw -= (e.clientX - drag.x) * 0.008; S.pitch = Math.max(-1.5, Math.min(1.5, S.pitch + (e.clientY - drag.y) * 0.008)); drag = { x: e.clientX, y: e.clientY }; });
     canvas.addEventListener('pointerup', () => { drag = null; }); canvas.addEventListener('pointercancel', () => { drag = null; });
     canvas.addEventListener('wheel', (e) => { e.preventDefault(); S.dist = Math.max(1.12, Math.min(14, S.dist * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
-    return { S, draw, setInterior, setSurface };
+    return { S, draw, setInterior, setSurface, setMode };
   }
   g.StarView = { make };
 })(self);
