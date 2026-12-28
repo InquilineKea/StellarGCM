@@ -1,0 +1,276 @@
+// Stellar Lab page: presets and sliders, the solver and flow workers, textures for the 3D view, tables and charts.
+(function () {
+  'use strict';
+  const Msun = 1.989e33, Rsun = 6.957e10, Lsun = 3.828e33, $ = (id) => document.getElementById(id);
+  const PRESETS = [
+    ['sun', 'Sun', 'G2 dwarf. Radiative interior under a convective envelope, with the tachocline between them near 0.71 of the radius.'],
+    ['richdwarf', 'Metal-rich dwarf (0.9 Suns, 2.5× solar metals)', 'More metals make the gas more opaque, so the star is cooler and its convective envelope deeper.'],
+    ['subdwarf', 'Metal-poor subdwarf (0.7 Suns, 1/30 solar metals)', 'Few metals make the gas transparent: hotter and smaller than a normal dwarf of its mass, with a shallow convective envelope.'],
+    ['procyon', 'Procyon A', 'F5 star near the end of core hydrogen burning: small convective core, thin convective envelope.'],
+    ['sirius', 'Sirius A', 'A1 dwarf: convective core, radiative envelope with only thin ionisation-driven convective shells near the surface.'],
+    ['altair', 'Altair', 'A7 dwarf spinning at about 90% of break-up: flattened, with hot poles and a cool equator.'],
+    ['vega', 'Vega', 'A0 dwarf seen nearly pole-on, spinning fast: convective core, radiative envelope.'],
+    ['achernar', 'Achernar', 'B star spinning near break-up, among the most flattened stars known.'],
+    ['ostar', 'O star (25 Suns)', 'Large convective core, radiative envelope held up partly by radiation pressure, a fast line-driven wind.'],
+    ['subgiant', 'Subgiant (1.15 Suns)', 'Hydrogen is exhausted in the core and burns in a shell around it; the envelope is swelling and its convection deepening.'],
+    ['redgiant', 'Red giant (1.1 Suns)', 'Envelope model: a small inert helium core, a hydrogen-burning shell and a convective envelope filling almost the whole star.'],
+    ['rrlyrae', 'RR Lyrae star', 'Old metal-poor star burning helium in its core, inside the instability strip: it pulsates with a period near half a day.'],
+    ['agb', 'AGB star', 'Envelope model: carbon-oxygen core, helium and hydrogen shells and a huge convective envelope that pulsates slowly and blows a dusty wind.'],
+    ['wolfrayet', 'Wolf-Rayet star (12 Suns)', 'A massive star stripped of its hydrogen: helium burning in a large convective core, and a dense fast wind.'],
+  ];
+  const SL = [
+    ['M', 'Mass (Suns)', 0.3, 40, true], ['L', 'Brightness (Suns)', 30, 12000, true], ['Z', 'Metals (mass fraction)', 0.0001, 0.06, true], ['Xs', 'Surface hydrogen', 0, 0.76, false], ['Xc', 'Core hydrogen left', 0, 0.76, false],
+    ['qc', 'Burnt core (fraction of mass)', 0, 0.85, false], ['alpha', 'Convective mixing length', 1, 2.6, false], ['rot', 'Rotation (fraction of break-up)', 0, 0.97, false]];
+  const FSL = [['alpha', 'Dynamo (alpha effect)', 0, 3, 1], ['lambda', 'Convective angular-momentum transport', 0, 3, 1], ['flow', 'Meridional flow', 0, 3, 1], ['fossil', 'Fossil field in radiative zones', 0, 3, 1], ['speed', 'Speed', 0.05, 1, 0.7]];
+  const FIELDS = [['zones', 'Layers and tachoclines'], ['T', 'Temperature'], ['eps', 'Nuclear burning'], ['comp', 'Composition'], ['grad', 'Stable or convective'], ['vconv', 'Convective speed'], ['omega', 'Rotation rate'], ['B', 'Toroidal magnetic field'], ['A', 'Poloidal magnetic field']];
+  const PROFS = [['T', 'Temperature (K)', 1], ['rho', 'Density (g/cm³)', 1], ['P', 'Pressure (dyn/cm²)', 1], ['L', 'Energy flow (fraction of surface)', 0], ['eps', 'Energy release (erg/g/s)', 1], ['kap', 'Opacity (cm²/g)', 1], ['grads', 'Temperature gradients', 0],
+    ['compo', 'Composition', 0], ['vconv', 'Convective speed (km/s)', 0], ['fconv', 'Share of energy carried by convection', 0], ['beta', 'Gas share of pressure', 0], ['mu', 'Mean particle mass', 0]];
+  const LAYCOL = ['#39d98a', '#2bb3ff', '#ffffff', '#b06cff'];
+  const cur = { key: 'sun', p: null, u: null, giant: false, star: null, Lgiant: 0 }, cache = {}, fpar = { alpha: 1, lambda: 1, flow: 1, fossil: 1 };
+  let snap = null, flowInfo = null, gen = 0, running = true, reqId = 0, pending = null, view = null, dirtyTex = true, dirtyCharts = true;
+  const fmt = (v, n) => { if (!isFinite(v)) return '∞'; const a = Math.abs(v); if (a === 0) return '0'; if (a >= 1e5 || a < 1e-3) { const e = Math.floor(Math.log10(a)); return (v / Math.pow(10, e)).toFixed(1) + '×10' + String(e).replace('-', '⁻').replace(/\d/g, (d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]); } return a >= 100 ? v.toFixed(0) : v.toPrecision(n || 3).replace(/\.?0+$/, (m) => m.indexOf('.') >= 0 ? '' : m); };
+  const lerp = (a, b, t) => a + (b - a) * t, clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  function interp(xs, ys, x) { let lo = 0, hi = xs.length - 1; if (x <= xs[0]) return ys[0]; if (x >= xs[hi]) return ys[hi]; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= x) lo = m; else hi = m; } return ys[lo] + (ys[hi] - ys[lo]) * (x - xs[lo]) / (xs[hi] - xs[lo] + 1e-300); }
+  function bb(T) { // approximate colour of a black body (after Tanner Helland's fit), values 0..1
+    const t = clamp(T, 1000, 40000) / 100; let r, g, b;
+    if (t <= 66) { r = 255; g = 99.47 * Math.log(t) - 161.12; b = t <= 19 ? 0 : 138.52 * Math.log(t - 10) - 305.04; } else { r = 329.7 * Math.pow(t - 60, -0.1332); g = 288.12 * Math.pow(t - 60, -0.0755); b = 255; }
+    return [clamp(r, 0, 255) / 255, clamp(g, 0, 255) / 255, clamp(b, 0, 255) / 255];
+  }
+  function spType(T) { const c = [[30000, 'O'], [10000, 'B'], [7500, 'A'], [6000, 'F'], [5200, 'G'], [3700, 'K'], [0, 'M']]; for (const [t, s] of c) if (T >= t) return s; return 'M'; }
+  const hex = (h) => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
+  function ramp(stops, t) { t = clamp(t, 0, 1) * (stops.length - 1); const i = Math.min(stops.length - 2, Math.floor(t)), f = t - i, a = stops[i], b = stops[i + 1]; return [lerp(a[0], b[0], f), lerp(a[1], b[1], f), lerp(a[2], b[2], f)]; }
+  const HOT = ['#000004', '#3b0f70', '#8c2981', '#de4968', '#fe9f6d', '#fcfdbf'].map(hex), DIV = ['#2166ac', '#67a9cf', '#1a1d26', '#ef8a62', '#b2182b'].map(hex), COOLWARM = ['#3b4cc0', '#8db0fe', '#dddddd', '#f49a7b', '#b40426'].map(hex);
+
+  // ---- workers ---------------------------------------------------------------------------------------------------------------------
+  const solver = new Worker('solver-worker.js'), flow = new Worker('flow-worker.js'), waiting = {};
+  function ask(msg) { return new Promise((res) => { const id = ++reqId; waiting[id] = res; solver.postMessage(Object.assign({ id }, msg)); }); }
+  solver.onmessage = (e) => { const m = e.data; if (m.progress !== undefined) { $('status').textContent = 'solving… ' + Math.round(m.progress * 100) + '%'; return; } const r = waiting[m.id]; delete waiting[m.id]; if (r) r(m); };
+  flow.onmessage = (e) => { const m = e.data; if (m.gen !== gen) return; if (m.kind === 'ready') flowInfo = m; else if (m.kind === 'snap') { snap = m; dirtyTex = true; onSnap(); } else if (m.kind === 'blowup') $('status').textContent = 'The flow model became unstable; lower a flow slider and pick the star again.'; };
+  function startFlow() { snap = null; flowInfo = null; bfly.reset(); gen++; flow.postMessage({ cmd: 'init', gen, star: cur.star, params: fpar }); flow.postMessage({ cmd: 'run', run: running }); }
+
+  // ---- star selection and solving -------------------------------------------------------------------------------------------------
+  function adopt(m, key) { cur.p = m.p; cur.u = m.u; cur.giant = m.giant; cur.star = m.star; if (key) cur.key = key; const n = m.star.L.length; cur.Lgiant = m.star.L[n - 1] / Lsun; syncSliders(); refreshStar(); startFlow(); }
+  async function pick(key) {
+    $('status').textContent = 'loading…'; const d = self.PRESET_DATA[key]; if (!cache[key]) cache[key] = await ask({ cmd: 'load', p: d.p, u: d.u, giant: d.giant });
+    adopt(cache[key], key); $('blurb').textContent = PRESETS.find((q) => q[0] === key)[2]; $('status').textContent = 'ready';
+  }
+  async function solveTo(target, L) {
+    if (pending) return; pending = true; $('status').textContent = 'solving…';
+    const m = await ask(cur.giant ? { cmd: 'solve', giant: true, target, L, u: cur.u } : { cmd: 'solve', p: cur.p, u: cur.u, target });
+    pending = false;
+    if (m.ok) { adopt(m); $('status').textContent = 'solved in ' + (m.ms / 1000).toFixed(1) + ' s'; } else { syncSliders(); $('status').textContent = 'No model found for those settings; went back to the last one.'; }
+  }
+  // ---- sliders ----------------------------------------------------------------------------------------------------------------------
+  const sEl = {};
+  function mkSlider(host, key, label, lo, hi, log, on) {
+    const d = document.createElement('div'); d.className = 'sl'; d.innerHTML = '<div><span>' + label + '</span><b></b></div><input type="range" min="0" max="1000">'; host.appendChild(d);
+    const inp = d.querySelector('input'), out = d.querySelector('b'), val = () => { const t = inp.value / 1000; return log ? lo * Math.pow(hi / lo, t) : lo + (hi - lo) * t; };
+    const o = { d, set(v) { v = clamp(v, lo, hi); inp.value = Math.round(1000 * (log ? Math.log(v / lo) / Math.log(hi / lo) : (v - lo) / (hi - lo))); out.textContent = fmt(v); }, val };
+    inp.addEventListener('input', () => { out.textContent = fmt(val()); if (on.input) on.input(val()); }); inp.addEventListener('change', () => on.change && on.change(val())); return o;
+  }
+  function syncSliders() {
+    for (const [k] of SL) { const s = sEl[k]; if (k === 'L') { s.d.style.display = cur.giant ? '' : 'none'; s.set(cur.Lgiant); } else s.set(cur.p[k]); }
+    sEl.Xc.d.classList.toggle('off', cur.giant); sEl.alpha.d.classList.toggle('off', false);
+  }
+  function onStruct(key, v) {
+    if (key === 'L') { solveTo(cur.p, v); return; }
+    const t = Object.assign({}, cur.p); t[key] = v; if (key === 'Xs') t.Xc = Math.min(t.Xc, v); if (key === 'Xc') t.Xc = Math.min(v, t.Xs);
+    if (cur.giant && key === 'M') { t.qc = cur.p.qc * cur.p.M / v; t.qco = cur.p.qco * cur.p.M / v; if (t.qc > 0.9) { syncSliders(); return; } } // the core keeps its mass
+    if (cur.giant && key === 'Xc') { syncSliders(); return; }
+    solveTo(t, cur.Lgiant);
+  }
+  // ---- textures --------------------------------------------------------------------------------------------------------------------
+  const TW = 1024, TH = 64, tex = new Uint8Array(TW * TH * 4), colX = new Float32Array(TW);
+  function layerBands(st) { // [x0, x1, colour index, tach index] for every tachocline layer, each drawn at least 0.4% of the radius wide
+    const out = []; st.tach.forEach((t, ti) => { let a = t.r; [0, 1, 3].forEach((li) => { const d = Math.max(t.layers[li].d, Math.min(0.004, 0.1 * t.r)), b = a + t.dir * d; out.push([Math.min(a, b), Math.max(a, b), li, ti]); a = b; });
+      const sh = t.layers[2].d; if (sh > 0) out.push([t.r - 0.5 * sh, t.r + 0.5 * sh, 2, ti]); }); return out;
+  }
+  function fieldAt(F, i0, i1, fi, j0, j1, fj, NT) { return lerp(lerp(F[i0 * NT + j0], F[i0 * NT + j1], fj), lerp(F[i1 * NT + j0], F[i1 * NT + j1], fj), fi); }
+  function buildTextures() {
+    const st = cur.star; if (!st || !view) return; const n = st.x.length, field = $('field').value, stretch = $('stretch').checked, M = st.M;
+    const sOf = st.x.map((x, i) => stretch ? 0.5 * (x + Math.cbrt(st.m[i] / M)) : x); for (let c = 0; c < TW; c++) colX[c] = interp(sOf, st.x, (c + 0.5) / TW);
+    const lT = st.T.map(Math.log10), lTmin = lT[n - 1], lTmax = lT[0], epsMax = Math.max(...st.eps, 1e-30), vmax = Math.max(...st.vconv, 1), bands = layerBands(st);
+    let omin = 1e9, omax = -1e9, bmax = 1e-9, amax = 1e-9; if (snap) for (let k = 0; k < snap.Om.length; k++) { omin = Math.min(omin, snap.Om[k]); omax = Math.max(omax, snap.Om[k]); bmax = Math.max(bmax, Math.abs(snap.B[k])); amax = Math.max(amax, Math.abs(snap.A[k])); }
+    const omid = 0.5 * (omin + omax), ohalf = Math.max(0.5 * (omax - omin), 0.005); view.range = { omin, omax, bmax, amax };
+    for (let c = 0; c < TW; c++) {
+      const x = colX[c]; let i = 0, hi = n - 1; while (hi - i > 1) { const m = (i + hi) >> 1; if (st.x[m] <= x) i = m; else hi = m; } const f = clamp((x - st.x[i]) / (st.x[hi] - st.x[i] + 1e-30), 0, 1), q = (a) => lerp(a[i], a[hi], f);
+      const conv = (f < 0.5 ? st.conv[i] : st.conv[hi]) > 0; let base = null, alpha = conv ? 255 : 0, dyn = null;
+      if (field === 'zones') { const t = (q(lT) - lTmin) / (lTmax - lTmin + 1e-9); base = conv ? ramp([[0.75, 0.16, 0.05], [1, 0.45, 0.1]], t) : ramp([[0.72, 0.5, 0.1], [1, 0.93, 0.6]], t);
+        const X = q(st.X), co = q(st.co); if (co > 0.5) base = [0.2, 0.62, 0.68]; else if (X < 0.01) base = conv ? [0.85, 0.4, 0.75] : [0.62, 0.45, 0.85];
+        const e = q(st.eps) / epsMax; if (e > 1e-3) { const w = 0.75 * Math.pow(e, 0.25); base = [lerp(base[0], 1, w), lerp(base[1], 1, w), lerp(base[2], 1, w)]; }
+        for (const b of bands) if (x >= b[0] && x < b[1]) { const cc = hex(LAYCOL[b[2]]); base = b[2] === 2 ? [lerp(base[0], 1, 0.3), lerp(base[1], 1, 0.3), lerp(base[2], 1, 0.3)] : cc; if (b[2] !== 2) alpha = 0; } }
+      else if (field === 'T') { base = ramp(HOT, (q(lT) - lTmin) / (lTmax - lTmin + 1e-9)); alpha = 0; }
+      else if (field === 'eps') { const e = q(st.eps) / epsMax; base = ramp(HOT, e > 0 ? 1 + Math.log10(e) / 6 : 0); alpha = 0; }
+      else if (field === 'comp') { const X = q(st.X), Y = q(st.Y), co = q(st.co); base = [0.9 * X + 0.95 * Y + 0.1 * co, 0.25 * X + 0.8 * Y + 0.6 * co, 0.2 * X + 0.15 * Y + 0.75 * co]; alpha = 0; }
+      else if (field === 'grad') { const d = q(st.gradRad) - q(st.gradAd); base = ramp(COOLWARM, 0.5 + 0.5 * Math.tanh(d * 2)); }
+      else if (field === 'vconv') { const v = q(st.vconv); base = ramp(HOT, v > 0 ? clamp(1 + Math.log10(v / vmax) / 4, 0.05, 1) : 0); }
+      else dyn = field;
+      let i0 = 0, i1 = 0, fi = 0, inside = false;
+      if (dyn && snap) { const rc = snap.rc, NR = snap.NR; if (x <= rc[0]) inside = true; else if (x >= rc[NR - 1]) i0 = i1 = NR - 1; else { let a = 0, b = NR - 1; while (b - a > 1) { const m = (a + b) >> 1; if (rc[m] <= x) a = m; else b = m; } i0 = a; i1 = b; fi = (x - rc[a]) / (rc[b] - rc[a]); } }
+      for (let r = 0; r < TH; r++) {
+        let col = base;
+        if (dyn) { if (!snap) col = [0.1, 0.1, 0.12]; else { const NT = snap.NT, tj = clamp((r + 0.5) / TH * NT - 0.5, 0, NT - 1), j0 = Math.floor(tj), j1 = Math.min(NT - 1, j0 + 1), fj = tj - j0;
+          if (dyn === 'omega') col = ramp(COOLWARM, 0.5 + 0.5 * (fieldAt(snap.Om, i0, i1, fi, j0, j1, fj, NT) - omid) / ohalf);
+          else if (inside) col = [0.1, 0.11, 0.15]; else { const F = dyn === 'B' ? snap.B : snap.A, m = dyn === 'B' ? bmax : amax, v = fieldAt(F, i0, i1, fi, j0, j1, fj, NT) / m; col = ramp(DIV, 0.5 + 0.5 * Math.sign(v) * Math.pow(Math.abs(v), 0.6)); } }
+          alpha = 0; }
+        const k = (r * TW + c) * 4; tex[k] = col[0] * 255; tex[k + 1] = col[1] * 255; tex[k + 2] = col[2] * 255; tex[k + 3] = alpha;
+      }
+    }
+    view.setInterior(tex, TW, TH);
+    // surface: colour and brightness by latitude (gravity darkening), and magnetic activity by latitude
+    const NS = 64, sf = new Uint8Array(NS * 2 * 4), rot = st.rot, tmax = Math.max(...rot.teff), th = rot.th, env = outerEnvelope(st);
+    let act = null; if (snap && env && flowInfo) { const NT = snap.NT, ib = nearestR(env.r0 + 0.02), a = new Float32Array(NT); let m = 0; for (let j = 0; j < NT; j++) { a[j] = Math.abs(snap.B[ib * NT + j]); m = Math.max(m, a[j]); } act = { a, NT, m }; }
+    for (let j = 0; j < NS; j++) { const t = (j + 0.5) / NS * Math.PI, tt = t > Math.PI / 2 ? Math.PI - t : t, T = interp(th, rot.teff, tt) * view.tfac, c = bb(T), I = Math.pow(Math.pow(T / (tmax * view.tfac), 4), 0.3) * clamp(Math.pow(view.tfac, 4), 0.3, 1.8);
+      sf[j * 4] = clamp(c[0] * I, 0, 1) * 255; sf[j * 4 + 1] = clamp(c[1] * I, 0, 1) * 255; sf[j * 4 + 2] = clamp(c[2] * I, 0, 1) * 255; sf[j * 4 + 3] = 255;
+      let s = 0; if (act) { const tj = clamp((j + 0.5) / NS * act.NT - 0.5, 0, act.NT - 1), j0 = Math.floor(tj), j1 = Math.min(act.NT - 1, j0 + 1); s = lerp(act.a[j0], act.a[j1], tj - j0); s = s / (s + 0.8); }
+      const k = (NS + j) * 4; sf[k] = s * 255; sf[k + 3] = 255; }
+    view.setSurface(sf, NS);
+  }
+  function outerEnvelope(st) { let z = null; for (const q of st.zones) if (q.conv && q.r1 > 0.97 && q.r1 - q.r0 > 0.02 && q.fmax > 0.2) z = q; return z; }
+  function nearestR(r) { let b = 0; for (let i = 0; i < snap.NR; i++) if (Math.abs(snap.rc[i] - r) < Math.abs(snap.rc[b] - r)) b = i; return b; }
+  // ---- when the star changes ----------------------------------------------------------------------------------------------------------
+  function refreshStar() {
+    const st = cur.star, n = st.x.length, S = view.S, L = st.L[n - 1] / Lsun, env = outerEnvelope(st);
+    S.w = st.rot.w; S.windAmp = st.wind.mdot > 0 ? clamp((Math.log10(st.wind.mdot) + 9.5) / 4.5, 0, 1) * 1.1 : 0; S.windCol = st.Teff > 10000 ? [0.55, 0.72, 1] : st.Teff < 4500 ? [1, 0.42, 0.18] : [1, 0.9, 0.7]; S.windSpeed = 0.25 + 0.25 * Math.log10(Math.max(st.wind.vinf, 1));
+    const hps = interp(st.x, st.hp, 0.96); S.gran = clamp(0.5 / Math.max(hps, 1e-4), 5, 42); S.granAmp = env || st.zones.some((z) => z.conv && z.r1 > 0.995 && z.fmax > 0.3) ? 0.14 + 0.5 * clamp(hps * 5, 0, 1) : 0.025; S.spot = env ? 1 : 0;
+    view.phaseRate = [1, 0, 0]; view.tfac = 1; view.spinPeriod = isFinite(st.rot.period) ? clamp(8 + 9 * Math.log10(Math.max(st.rot.period, 0.2) / 0.3), 6, 40) : Infinity; view.pulsPeriod = st.puls ? (st.puls.kind === 'Mira type' ? 9 : 4) : 0;
+    const g = (l, v) => '<div><span>' + l + '</span><b>' + v + '</b></div>', b = st.burn, src = [['hydrogen (pp chain)', b.pp], ['hydrogen (CNO cycle)', b.cno], ['helium', b.he]].filter((q) => q[1] > 0.005).map((q) => Math.round(q[1] * 100) + '% ' + q[0]).join(', ');
+    $('stats').innerHTML = g('Mass', fmt(st.M / Msun) + ' Suns') + g('Radius', fmt(st.R / Rsun) + ' Suns') + g('Brightness', fmt(L) + ' Suns') + g('Surface temperature', fmt(st.Teff) + ' K (class ' + spType(st.Teff) + ')') +
+      g('Centre temperature', fmt(st.Tc / 1e6) + ' million K') + g('Centre density', fmt(st.rhoc) + ' g/cm³') + g('Rotation period', isFinite(st.rot.period) ? fmt(st.rot.period) + ' days' : 'not rotating') + g('Equator speed', fmt(st.rot.veq) + ' km/s') +
+      g('Flattening', (st.rot.flat * 100).toFixed(1) + '% (equator ' + fmt(st.rot.Req / Rsun) + ', pole ' + fmt(st.rot.Rp / Rsun) + ' Suns)') + g('Pole and equator', fmt(st.rot.Tpole) + ' K and ' + fmt(st.rot.Teq) + ' K') +
+      g('Energy source', (cur.giant ? 'shell burning (brightness given): ' : '') + (src || 'none')) + g('Pulsation', st.puls ? st.puls.kind + ', ' + fmt(st.puls.period) + ' days' : 'stable') +
+      g('Wind', st.wind.mdot > 0 ? fmt(st.wind.mdot) + ' Suns/yr at ' + fmt(st.wind.vinf) + ' km/s' : 'negligible') + g('Rotation against convection', 'Coriolis number ' + fmt(st.conv_.coriolis));
+    const names = { core: 'Convective core', envelope: 'Convective envelope', 'iron opacity peak': 'Convective shell (iron opacity peak)', 'helium ionisation': 'Convective shell (helium ionisation)', 'hydrogen ionisation': 'Convective shell (hydrogen ionisation)' };
+    let h = '<table><tr><th>Layer</th><th>Radius</th><th>Mass</th></tr>';
+    for (const z of st.zones) { if (z.r1 - z.r0 < 1e-4) continue; const X = st.X[Math.min(z.i1, z.i0 + ((z.i1 - z.i0) >> 1))], co = st.co[z.i0];
+      const nm = z.conv ? names[z.cause] + (z.fmax < 0.05 ? ', carries under 5% of the energy' : '') : 'Radiative ' + (z.i0 === 0 ? (co > 0.5 ? 'carbon-oxygen core' : X < 0.01 ? 'helium core' : 'core') : z.r1 > 0.999 ? 'atmosphere' : 'zone');
+      h += '<tr><td><span class="sw" style="background:' + (z.conv ? '#e2581c' : '#e8c860') + '"></span>' + nm + '</td><td>' + (z.r0 * 100).toFixed(z.r0 < 0.02 && z.r0 > 0 ? 2 : 1) + '–' + (z.r1 * 100).toFixed(z.r1 < 0.02 ? 2 : 1) + '%</td><td>' + (z.m0 * 100).toFixed(1) + '–' + (z.m1 * 100).toFixed(1) + '%</td></tr>'; }
+    $('zones').innerHTML = h + '</table>';
+    const ts = $('tsel'); ts.innerHTML = ''; st.tach.forEach((t, i) => { const o = document.createElement('option'); o.value = i; o.textContent = 'at ' + (t.r * 100).toFixed(t.r < 0.02 ? 2 : 1) + '% of the radius'; ts.appendChild(o); });
+    const best = st.tach.findIndex((t) => t.zone === 'envelope' && t.below); if (best >= 0) ts.value = best;
+    $('lch').style.display = $('clight').style.display = st.puls ? '' : 'none';
+    tachTable(); dirtyTex = true; dirtyCharts = true; legend();
+  }
+  function tachTable() {
+    const st = cur.star; if (!st.tach.length) { $('tach').innerHTML = '<p class="note">No boundary between a convective and a radiative zone strong enough to form one.</p>'; return; }
+    let h = ''; st.tach.forEach((t) => { h += '<table><tr><th colspan="2">At ' + (t.r * 100).toFixed(t.r < 0.02 ? 2 : 1) + '% of the radius, ' + (t.below ? 'under' : 'over') + ' the convective ' + (t.zone === 'core' || t.zone === 'envelope' ? t.zone : 'shell') + '</th><th>Thickness</th></tr>';
+      t.layers.forEach((l, i) => { h += '<tr><td><span class="sw" style="background:' + LAYCOL[i] + '"></span>' + l.name + '</td><td class="note">' + l.what + '</td><td>' + (l.d > 0 ? fmt(l.d * 100, 2) + '%' : '…') + '</td></tr>'; });
+      h += '</table><p class="note">Field in balance with the convection: ' + fmt(t.beq) + ' G. Field the storage layer can hold: ' + fmt(t.bstore) + ' G.</p>'; });
+    $('tach').innerHTML = h;
+  }
+  function legend() {
+    const f = $('field').value, bar = (stops) => '<div class="bar" style="background:linear-gradient(90deg,' + stops.map((c) => 'rgb(' + c.map((v) => Math.round(v * 255)).join(',') + ')').join(',') + ')"></div>', sw = (c, t) => '<div><span class="sw" style="background:' + c + '"></span>' + t + '</div>';
+    let h = '';
+    if (f === 'zones') h = sw('#e8c860', 'Radiative (paler where hotter)') + sw('#e2581c', 'Convective (moving cells)') + sw('#ffffff', 'Nuclear burning (white glow)') + sw('#9e73d9', 'Helium, no hydrogen left') + sw('#339eae', 'Carbon and oxygen') +
+      sw(LAYCOL[0], 'Tachocline: penetration layer') + sw(LAYCOL[1], 'Tachocline: overshoot layer') + sw(LAYCOL[3], 'Tachocline: magnetic storage layer') + '<div class="note">The shear layer is the pale band over them. Thin layers are drawn at least 0.4% of the radius wide.</div>';
+    else if (f === 'T') h = bar(HOT) + '<div class="note">Surface (dark) to centre (pale), logarithmic.</div>';
+    else if (f === 'eps') h = bar(HOT) + '<div class="note">Energy released per gram, logarithmic over six decades.</div>';
+    else if (f === 'comp') h = sw('#e6403a', 'Hydrogen') + sw('#f2cc26', 'Helium') + sw('#1a99bf', 'Carbon and oxygen');
+    else if (f === 'grad') h = bar(COOLWARM) + '<div class="note">Blue: stable against convection. Red: unstable.</div>';
+    else if (f === 'vconv') h = bar(HOT) + '<div class="note">Logarithmic over four decades below the fastest.</div>';
+    else if (f === 'omega') h = bar(COOLWARM) + '<div class="note">Slower (blue) to faster (red) than the middle of the range.</div>';
+    else h = bar(DIV) + '<div class="note">Blue and red are opposite directions; scaled to the strongest field now.</div>';
+    $('legend').innerHTML = h;
+  }
+  // ---- charts ----------------------------------------------------------------------------------------------------------------------
+  function plot(cv, o) {
+    const dpr = Math.min(devicePixelRatio || 1, 2), W = cv.clientWidth, H = cv.clientHeight; if (!W) return; if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H); const L = 44, R = 8, T = 8, B = 20, tx = (v) => o.xlog ? Math.log10(Math.max(v, 1e-300)) : v, ty = (v) => o.ylog ? Math.log10(Math.max(v, 1e-300)) : v;
+    let x0 = o.x0, x1 = o.x1, y0 = o.y0, y1 = o.y1;
+    if (y0 === undefined) { y0 = 1e300; y1 = -1e300; for (const s of o.series) for (let i = 0; i < s.x.length; i++) { if (s.x[i] < Math.min(x0, x1) || s.x[i] > Math.max(x0, x1)) continue; const v = ty(s.y[i]); if (!isFinite(v)) continue; if (v < y0) y0 = v; if (v > y1) y1 = v; }
+      if (o.ylog && y1 - y0 > (o.decades || 12)) y0 = y1 - (o.decades || 12); if (y1 - y0 < 1e-9) { y0 -= 0.5; y1 += 0.5; } const pad = 0.05 * (y1 - y0); y0 -= pad; y1 += pad; } else { y0 = ty(y0); y1 = ty(y1); }
+    const X0 = tx(x0), X1 = tx(x1), px = (v) => L + (tx(v) - X0) / (X1 - X0) * (W - L - R), py = (v) => H - B - (clamp(ty(v), Math.min(y0, y1) - 9, Math.max(y0, y1) + 9) - y0) / (y1 - y0) * (H - T - B);
+    for (const b of o.bands || []) { c.fillStyle = b.color; const a = clamp(px(b.x0), L, W - R), d = clamp(px(b.x1), L, W - R); c.fillRect(Math.min(a, d), T, Math.max(1, Math.abs(d - a)), H - T - B); }
+    c.strokeStyle = '#2a3145'; c.lineWidth = 1; c.strokeRect(L, T, W - L - R, H - T - B); c.fillStyle = '#8f9bb3'; c.font = '10px system-ui'; c.textAlign = 'right'; c.textBaseline = 'middle';
+    const lab = (v) => o.ylog ? '10^' + v.toFixed(Math.abs(y1 - y0) < 3 ? 1 : 0) : fmt(v, 3); c.fillText(lab(y1), L - 3, T + 5); c.fillText(lab(y0), L - 3, H - B - 4); if (o.ylabel) { c.save(); c.translate(9, (H - B + T) / 2); c.rotate(-Math.PI / 2); c.textAlign = 'center'; c.fillText(o.ylabel, 0, 0); c.restore(); }
+    c.textBaseline = 'top'; c.textAlign = 'left'; c.fillText(o.xfmt ? o.xfmt(x0) : fmt(x0), L, H - B + 4); c.textAlign = 'right'; c.fillText(o.xfmt ? o.xfmt(x1) : fmt(x1), W - R, H - B + 4); c.textAlign = 'center'; if (o.xlabel) c.fillText(o.xlabel, (L + W - R) / 2, H - B + 4);
+    c.save(); c.beginPath(); c.rect(L, T, W - L - R, H - T - B); c.clip();
+    for (const s of o.series) { c.strokeStyle = s.color; c.fillStyle = s.color; c.lineWidth = s.w || 1.5; c.setLineDash(s.dash || []); if (s.dots) { for (let i = 0; i < s.x.length; i++) { c.beginPath(); c.arc(px(s.x[i]), py(s.y[i]), s.dots, 0, 7); c.fill(); } continue; }
+      c.beginPath(); let pen = false; for (let i = 0; i < s.x.length; i++) { const v = ty(s.y[i]); if (!isFinite(v)) { pen = false; continue; } const X = px(s.x[i]), Y = py(s.y[i]); if (pen) c.lineTo(X, Y); else c.moveTo(X, Y); pen = true; } c.stroke(); }
+    c.restore(); c.setLineDash([]); let lx = L + 6; c.textAlign = 'left'; c.textBaseline = 'top'; for (const s of o.series) if (s.label) { c.fillStyle = s.color; c.fillText(s.label, lx, T + 3); lx += c.measureText(s.label).width + 10; }
+    for (const t of o.texts || []) { c.fillStyle = t.color || '#d8dce6'; c.textAlign = t.align || 'left'; c.fillText(t.s, px(t.x) + (t.dx || 0), py(t.y) + (t.dy || 0)); }
+  }
+  const zoneBands = (st, xs) => st.zones.filter((z) => z.conv).map((z) => ({ x0: xs(z.i0), x1: xs(z.i1), color: 'rgba(226,88,28,0.16)' }));
+  function drawProfile() {
+    const st = cur.star, k = $('prof').value, byM = $('xaxis').value === 'm', n = st.x.length, xs = byM ? st.m.map((m) => m / st.M) : st.x, def = PROFS.find((p) => p[0] === k), S = (y, color, label) => ({ x: xs, y, color, label });
+    let series;
+    if (k === 'grads') series = [S(st.gradRad.map((v) => Math.min(v, 5)), '#ef8a62', 'radiative (needed)'), S(st.gradAd, '#67a9cf', 'adiabatic (limit)'), S(st.grad, '#ffffff', 'actual')];
+    else if (k === 'compo') series = [S(st.X, '#e6403a', 'hydrogen'), S(st.Y, '#f2cc26', 'helium'), S(st.co, '#1a99bf', 'carbon + oxygen')];
+    else if (k === 'L') series = [S(st.L.map((v) => v / st.L[n - 1]), '#ffd27a')]; else if (k === 'vconv') series = [S(st.vconv.map((v) => v / 1e5), '#ffd27a')]; else series = [S(st[k], '#ffd27a')];
+    plot($('cprof'), { series, x0: 0, x1: 1, ylog: !!def[2], decades: k === 'eps' ? 8 : 14, y0: k === 'grads' ? 0 : undefined, y1: k === 'grads' ? 1.2 : undefined, bands: zoneBands(st, (i) => xs[i]), xlabel: byM ? 'fraction of mass (shaded: convective)' : 'fraction of radius (shaded: convective)' });
+  }
+  const LATS = [[0, '#ef8a62', 'equator'], [30, '#f2cc26', '30°'], [60, '#67a9cf', '60°'], [85, '#b06cff', 'pole']];
+  function omegaAt(lat) { const NT = snap.NT, j = clamp(Math.round((90 - lat) / 180 * NT - 0.5), 0, NT - 1), y = new Float32Array(snap.NR); for (let i = 0; i < snap.NR; i++) y[i] = snap.Om[i * NT + j]; return y; }
+  function drawFlowCharts() {
+    const st = cur.star; if (!snap || !st) return; const rc = Array.from(snap.rc);
+    plot($('crot'), { series: LATS.map(([l, c, n]) => ({ x: rc, y: omegaAt(l), color: c, label: n })), x0: 0, x1: 1, bands: zoneBands(st, (i) => st.x[i]), xlabel: 'fraction of radius', ylabel: 'rate / mean' });
+    const ti = +$('tsel').value, t = st.tach[ti]; if (!t) { plot($('ctach'), { series: [], x0: 0, x1: 1, y0: 0, y1: 1 }); return; }
+    // shear layer: where the rotation rate at 60 degrees latitude changes fastest across the boundary
+    const o60 = omegaAt(60); let gm = 0; const gr = rc.map((r, i) => i > 0 && i < rc.length - 1 ? Math.abs((o60[i + 1] - o60[i - 1]) / (rc[i + 1] - rc[i - 1])) : 0); for (let i = 0; i < rc.length; i++) if (Math.abs(rc[i] - t.r) < 0.12 && gr[i] > gm) gm = gr[i];
+    let a = t.r, b = t.r; for (let i = 0; i < rc.length; i++) if (Math.abs(rc[i] - t.r) < 0.12 && gr[i] > 0.3 * gm) { a = Math.min(a, rc[i]); b = Math.max(b, rc[i]); }
+    const inGrid = t.r > rc[0] && t.r < 0.985; if (inGrid && gm > 1e-4) { const d = b - a; if (Math.abs(d - t.layers[2].d) > 0.002) { t.layers[2].d = d; tachTable(); if ($('field').value === 'zones') dirtyTex = true; } }
+    const tot = t.layers[0].d + t.layers[1].d + t.layers[3].d, half = clamp(2.5 * Math.max(tot, t.layers[2].d, 0.01), 0.03, 0.2), bands = layerBands(st).filter((q) => q[3] === ti && q[2] !== 2).map((q) => ({ x0: q[0], x1: q[1], color: LAYCOL[q[2]] + '55' }));
+    const NT = snap.NT, brms = rc.map((r, i) => { let s = 0; for (let j = 0; j < NT; j++) s += snap.B[i * NT + j] ** 2; return Math.sqrt(s / NT); }), bm = Math.max(...brms, 1e-9); let lo = 1e9, hi = -1e9; const ser = LATS.map(([l, c, n]) => ({ x: rc, y: omegaAt(l), color: c, label: n }));
+    for (const s of ser) for (let i = 0; i < rc.length; i++) if (Math.abs(rc[i] - t.r) <= half) { lo = Math.min(lo, s.y[i]); hi = Math.max(hi, s.y[i]); } if (hi - lo < 0.01) { lo -= 0.005; hi += 0.005; }
+    ser.push({ x: rc, y: brms.map((v) => lo + (hi - lo) * v / bm), color: '#ffffff', dash: [3, 3], label: 'toroidal field (scaled)' });
+    plot($('ctach'), { series: ser, x0: t.r - half, x1: t.r + half, y0: lo - 0.05 * (hi - lo), y1: hi + 0.12 * (hi - lo), bands: bands.concat(inGrid ? [] : []), xlabel: inGrid ? 'fraction of radius' : 'outside the flow grid', xfmt: (v) => v.toFixed(3) });
+  }
+  // butterfly diagram: toroidal field at the base of the outer convection zone (or the top of the core) against latitude and time
+  const bfly = (() => { const NC = 360; let cols = [], last = -1, flips = [], sign = 0;
+    return { reset() { cols = []; last = -1; flips = []; sign = 0; }, push() { if (!snap || !flowInfo || !flowInfo.interfaces.length) return; if (snap.time - last < 0.0025) return; last = snap.time;
+      const env = outerEnvelope(cur.star), f = env ? flowInfo.interfaces.reduce((a, b) => Math.abs(b.r - env.r0) < Math.abs(a.r - env.r0) ? b : a) : flowInfo.interfaces[0], i = nearestR(f.r + (env ? 0.015 : -0.0)), NT = snap.NT, c = new Float32Array(NT); for (let j = 0; j < NT; j++) c[j] = snap.B[i * NT + j];
+      cols.push(c); if (cols.length > NC) cols.shift(); const v = c[Math.round(NT * 0.36)], s = Math.abs(v) > 1e-4 ? Math.sign(v) : 0; if (s && sign && s !== sign) flips.push(snap.time); if (s) sign = s; if (flips.length > 8) flips.shift(); },
+      cycle() { return flips.length >= 3 ? 2 * (flips[flips.length - 1] - flips[0]) / (flips.length - 1) : 0; },
+      draw(cv) { const dpr = 1, W = cv.clientWidth, H = cv.clientHeight; if (!W) return; if (cv.width !== W) { cv.width = W * dpr; cv.height = H * dpr; } const c = cv.getContext('2d'); c.fillStyle = '#0f121a'; c.fillRect(0, 0, W, H); if (!cols.length) return;
+        let m = 1e-6; for (const q of cols) for (let j = 0; j < q.length; j++) m = Math.max(m, Math.abs(q[j])); const NT = cols[0].length, cw = (W - 30) / NC, ch = (H - 14) / NT;
+        cols.forEach((q, x) => { for (let j = 0; j < NT; j++) { const v = q[j] / m, col = ramp(DIV, 0.5 + 0.5 * Math.sign(v) * Math.pow(Math.abs(v), 0.6)); c.fillStyle = 'rgb(' + (col[0] * 255 | 0) + ',' + (col[1] * 255 | 0) + ',' + (col[2] * 255 | 0) + ')'; c.fillRect(30 + x * cw, j * ch, cw + 0.6, ch + 0.6); } });
+        c.fillStyle = '#8f9bb3'; c.font = '10px system-ui'; c.textBaseline = 'top'; c.fillText('90°N', 2, 1); c.fillText('0°', 2, (H - 14) / 2 - 5); c.fillText('90°S', 2, H - 26); const cy = this.cycle(), td = cur.star.conv_.tdiff;
+        c.fillText('time →   ' + (cy ? 'full magnetic cycle about ' + fmt(cy, 2) + ' diffusion times' + (isFinite(td) ? ' (roughly ' + fmt(cy * td, 2) + ' years)' : '') : m < 0.02 ? 'field is weak or decaying' : 'no regular cycle yet'), 34, H - 12); } }; })();
+  function pulsShape(ph, p) { const a = p.skew > 0.5 ? 0.16 : 0.42, t = ph < a ? -1 + 2 * ph / a : 1 - 2 * (ph - a) / (1 - a), r = Math.sin(2 * Math.PI * (ph - a - 0.02)); return { r: 1 + p.amp * r, t: 1 + p.dT * t }; }
+  function drawLight() { const p = cur.star.puls; if (!p) return; const x = [], y = [], rr = []; for (let i = 0; i <= 200; i++) { const ph = i / 100 % 1, s = pulsShape(ph, p); x.push(i / 100); y.push(-2.5 * Math.log10(s.r * s.r * Math.pow(s.t, 4))); rr.push(s.r); }
+    const lo = Math.min(...y), hi = Math.max(...y); plot($('clight'), { series: [{ x, y: y.map((v) => -v), color: '#ffd27a', label: 'brightness (magnitudes)' }, { x, y: rr.map((v) => -hi + (hi - lo) * (v - (1 - p.amp)) / (2 * p.amp)), color: '#67a9cf', dash: [3, 3], label: 'radius (scaled)' }], x0: 0, x1: 2, xlabel: 'pulsation phase (period ' + fmt(p.period) + ' days; shape illustrative)' }); }
+  function drawHR() {
+    const xs = [], ys = [], texts = []; for (const [k, name] of PRESETS) { const c = cache[k]; if (!c) continue; const s = c.star; xs.push(s.Teff); ys.push(s.L[s.L.length - 1] / Lsun); texts.push({ s: name.split(' (')[0], x: s.Teff, y: s.L[s.L.length - 1] / Lsun, dx: 5, dy: -5, color: '#8f9bb3' }); }
+    const st = cur.star, series = [{ x: xs, y: ys, color: '#67a9cf', dots: 2.5 }]; if (st) series.push({ x: [st.Teff], y: [st.L[st.L.length - 1] / Lsun], color: '#ffd27a', dots: 5 });
+    const strip = [{ x: [Math.pow(10, 3.925 - 0.035 * 0.7), Math.pow(10, 3.925 - 0.035 * 4)], y: [5, 1e4], color: '#555e75', dash: [4, 3] }, { x: [Math.pow(10, 3.84 - 0.035 * 0.7), Math.pow(10, 3.84 - 0.035 * 4)], y: [5, 1e4], color: '#555e75', dash: [4, 3] }];
+    plot($('chr'), { series: strip.concat(series), x0: 150000, x1: 2500, xlog: true, ylog: true, y0: 0.05, y1: 2e6, texts, xlabel: 'surface temperature (K); dashed: instability strip', ylabel: 'brightness (Suns)', xfmt: (v) => fmt(v) });
+  }
+  function onSnap() {
+    bfly.push();
+    const NT = snap.NT, top = (snap.NR - 1) * NT; let s00 = 0, s01 = 0, s02 = 0, s11 = 0, s12 = 0, s22 = 0, b0 = 0, b1 = 0, b2 = 0; // least-squares fit Omega = c0 + c2 cos^2 + c4 cos^4 at the surface
+    for (let j = 0; j < NT; j++) { const c2 = Math.cos(snap.th[j]) ** 2, c4 = c2 * c2, y = snap.Om[top + j], w = Math.sin(snap.th[j]); s00 += w; s01 += w * c2; s02 += w * c4; s11 += w * c2 * c2; s12 += w * c2 * c4; s22 += w * c4 * c4; b0 += w * y; b1 += w * y * c2; b2 += w * y * c4; }
+    const det = s00 * (s11 * s22 - s12 * s12) - s01 * (s01 * s22 - s12 * s02) + s02 * (s01 * s12 - s11 * s02);
+    if (Math.abs(det) > 1e-12) { const c0 = (b0 * (s11 * s22 - s12 * s12) - s01 * (b1 * s22 - s12 * b2) + s02 * (b1 * s12 - s11 * b2)) / det, c2 = (s00 * (b1 * s22 - b2 * s12) - b0 * (s01 * s22 - s12 * s02) + s02 * (s01 * b2 - b1 * s02)) / det, c4 = (s00 * (s11 * b2 - s12 * b1) - s01 * (s01 * b2 - b1 * s02) + b0 * (s01 * s12 - s11 * s02)) / det;
+      if (isFinite(c0 + c2 + c4)) view.phaseRate = [c0, c2, c4]; }
+    dirtyCharts = true;
+  }
+  // ---- start -------------------------------------------------------------------------------------------------------------------------
+  function init() {
+    try { view = self.StarView.make($('gl')); } catch (e) { view = null; console.error(e); } if (!view) { $('overlay').textContent = 'This browser cannot show the 3D view (WebGL is not available).'; return; }
+    view.tfac = 1; view.phaseRate = [1, 0, 0]; view.spinPeriod = 20; view.pulsPeriod = 0;
+    for (const [k, n] of PRESETS) { const o = document.createElement('option'); o.value = k; o.textContent = n; $('preset').appendChild(o); } for (const [k, n] of FIELDS) { const o = document.createElement('option'); o.value = k; o.textContent = n; $('field').appendChild(o); } for (const [k, n] of PROFS) { const o = document.createElement('option'); o.value = k; o.textContent = n; $('prof').appendChild(o); }
+    for (const [k, label, lo, hi, log] of SL) sEl[k] = mkSlider($('sliders'), k, label, lo, hi, log, { change: (v) => onStruct(k, v) });
+    for (const [k, label, lo, hi, v0] of FSL) { const s = mkSlider($('fsliders'), k, label, lo, hi, false, { input: (v) => { if (k === 'speed') flow.postMessage({ cmd: 'speed', speed: v }); else { fpar[k] = v; flow.postMessage({ cmd: 'params', params: fpar }); } } }); s.set(v0); } flow.postMessage({ cmd: 'speed', speed: 0.7 });
+    $('preset').onchange = () => pick($('preset').value); $('field').onchange = () => { dirtyTex = true; legend(); }; $('stretch').onchange = () => { dirtyTex = true; }; $('cut').onchange = () => { view.S.cut = $('cut').checked ? 1 : 0; };
+    $('prof').onchange = $('xaxis').onchange = $('tsel').onchange = () => { dirtyCharts = true; }; $('pause').onclick = () => { running = !running; $('pause').textContent = running ? 'Pause' : 'Run'; flow.postMessage({ cmd: 'run', run: running }); }; $('seed').onclick = () => flow.postMessage({ cmd: 'seed', amp: 0.5 });
+    const q = new URLSearchParams(location.search), first = self.PRESET_DATA[q.get('star')] ? q.get('star') : 'sun'; $('preset').value = first; if (q.get('field')) $('field').value = q.get('field'); if (q.get('stretch')) $('stretch').checked = true;
+    pick(first).then(async () => { for (const [k] of PRESETS) { if (!cache[k]) { const d = self.PRESET_DATA[k]; cache[k] = await ask({ cmd: 'load', p: d.p, u: d.u, giant: d.giant }); dirtyCharts = true; } } });
+    let tPrev = performance.now(), pphase = 0, lastChart = 0, lastTex = 0;
+    function frame(now) {
+      const dt = Math.min(0.1, (now - tPrev) / 1000); tPrev = now; const S = view.S, st = cur.star;
+      if (st) { const anim = $('spin').checked;
+        if (anim) { S.time += dt; if (isFinite(view.spinPeriod)) { const w = 2 * Math.PI / view.spinPeriod * dt / Math.max(view.phaseRate[0], 0.2); for (let i = 0; i < 3; i++) S.phase[i] = (S.phase[i] + w * view.phaseRate[i]) % (2 * Math.PI * 1000); } }
+        let tf = 1; if (st.puls && anim) { pphase = (pphase + dt / view.pulsPeriod) % 1; const s = pulsShape(pphase, st.puls); S.puls = s.r; tf = s.t; } else S.puls = 1;
+        if (Math.abs(tf - view.tfac) > 0.003) { view.tfac = tf; dirtyTex = true; }
+        if (dirtyTex && now - lastTex > (st.puls ? 60 : 150)) { buildTextures(); dirtyTex = false; lastTex = now; }
+        view.draw();
+        if (dirtyCharts && now - lastChart > 300) { lastChart = now; dirtyCharts = false; drawProfile(); drawFlowCharts(); bfly.draw($('cbfly')); drawLight(); drawHR(); }
+        const td = st.conv_.tdiff; $('overlay').innerHTML = (isFinite(st.rot.period) ? 'One turn shown every ' + view.spinPeriod.toFixed(0) + ' s (real: ' + fmt(st.rot.period) + ' days). ' : '') + (st.puls ? 'One pulsation every ' + view.pulsPeriod + ' s (real: ' + fmt(st.puls.period) + ' days). ' : '') +
+          (snap ? '<br>Flow model time: ' + snap.time.toFixed(3) + ' diffusion times' + (isFinite(td) ? ' (one is roughly ' + fmt(td, 2) + ' years)' : '') + '; strongest field ' + fmt(snap.diag.bmax, 2) + ' × the field in balance with convection.' : '');
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame); addEventListener('resize', () => { dirtyCharts = true; });
+  }
+  init();
+})();
