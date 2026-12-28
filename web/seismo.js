@@ -7,12 +7,20 @@
 //       x y3' = (1 - U) y3 + y4,                                 x y4' = U A y1 + U Vg y2 + (L2 - U Vg) y3 - U y4,
 //       two regular solutions from the centre and two from the surface (y1 - y2 + y3 = 0, (l + 1) y3 + y4 = 0) matched at a fitting point.
 //   V = G m rho / (r P), Vg = V / Gamma1, U = 4 pi rho r^3 / m, c1 = (r/R)^3 M / m, A = r N^2 / g, w2 = (2 pi nu)^2 R^3 / (G M), L2 = l (l + 1).
-// The surface condition is applied at the photosphere, with no atmosphere above it, so high frequencies carry a "surface effect".
+// A grey Eddington atmosphere is added above the photosphere, and the surface condition (no pressure change) is applied at its top,
+// optical depth 0.001. The outer layers are still crude (no turbulent pressure, adiabatic), so high frequencies carry a "surface effect".
 (function (g) {
   'use strict';
   const S = g.StarPhys, C = S.C, MU = 1e6;
-  function prepare(pr) {
+  function prepare(pr, noAtm) {
     const p0 = pr.pts, R = pr.R, M = pr.M, p = []; for (const q of p0) if (!p.length || q.r > p[p.length - 1].r * (1 + 1e-9)) p.push(q);
+    if (!noAtm) { // grey Eddington atmosphere above the photosphere: T^4 = 3/4 Teff^4 (tau + 2/3), dP/dtau = g / kappa, out to tau = 0.001
+      const q0 = p[p.length - 1], e = {}, AZ = (q0.Z * 15.5 + q0.co * 13.7) / (q0.Z + q0.co + 1e-30), zb = 1 + q0.Y + 6 * q0.co, NA = 90, t0 = 2 / 3, t1 = 1e-3; let P = q0.P, r = q0.r, rho = q0.rho, tau = t0, Tp = q0.T, Pp = q0.P;
+      const kapAt = (PP, TT) => { S.eos(PP, TT, q0.X, q0.Y, q0.Z + q0.co, AZ, e, rho); return S.opacity(e.rho, TT, q0.X, q0.Z, zb); }, Tof = (t) => pr.Teff * Math.pow(0.75 * (t + 2 / 3), 0.25);
+      for (let k = 1; k <= NA && tau > t1; k++) { const dl = -0.08, g = C.G * M / (r * r), k1 = kapAt(P, Tof(tau)), tm = Math.max(tau + 0.5 * dl * k1 * P / g, 0.3 * tau), Pm = P * Math.exp(0.5 * dl), k2 = kapAt(Pm, Tof(tm)), rm = e.rho; // steps in ln P: d tau = kappa P / g d ln P
+        const tn = tau + dl * k2 * Pm / g; if (!(tn > 0)) break; r -= dl * Pm / (rm * g); P *= Math.exp(dl); tau = tn;
+        const T = Tof(tau); S.eos(P, T, q0.X, q0.Y, q0.Z + q0.co, AZ, e, rho); rho = e.rho; if (!(rho > 0) || !isFinite(P)) break;
+        p.push({ r, m: M, P, T, rho, X: q0.X, Y: q0.Y, Z: q0.Z, co: q0.co, delta: e.delta, gradAd: e.gradAd, grad: Math.log(T / Tp) / Math.log(P / Pp), conv: false, g: C.G * M / (r * r) }); Tp = T; Pp = P; } }
     const n = p.length, f = () => new Float64Array(n), o = { n, R, M, x: f(), lx: f(), V: f(), G1: f(), U: f(), c1: f(), A: f(), c: f(), rho: f(), N2: f(), conv: f() }, e = {}, eps = 1e-4;
     const rhoAt = (q, c) => { S.eos(q.P, q.T, c.X, c.Y, c.Z + c.co, (c.Z * 15.5 + c.co * 13.7) / (c.Z + c.co + 1e-30), e, q.rho); return e.rho; };
     for (let i = 0; i < n; i++) { const q = p[i]; S.eos(q.P * (1 + eps), q.T, q.X, q.Y, q.Z + q.co, (q.Z * 15.5 + q.co * 13.7) / (q.Z + q.co + 1e-30), e, q.rho);
@@ -74,7 +82,7 @@
       a = b; fa = fb; } return out; }
   // ---- everything for one star ---------------------------------------------------------------------------------------------------------
   function analyse(pr, opt) {
-    opt = opt || {}; const m = opt.mesh || prepare(pr), n = m.n, Ms = m.M / C.Msun, Rs = m.R / C.Rsun, out = { warn: [] };
+    opt = opt || {}; const m = opt.mesh || prepare(pr, opt.noAtm), n = m.n, Ms = m.M / C.Msun, Rs = m.R / C.Rsun, out = { warn: [] };
     out.dnuScal = 135.1 * Math.sqrt(Ms / (Rs * Rs * Rs)); out.numax = 3090 * Ms / (Rs * Rs) / Math.sqrt(m.Teff / 5777); out.T = m.T; out.dnuAs = MU / (2 * m.T); out.nuAc = m.nuAc * MU; out.nuDyn = m.nuDyn * MU;
     // gravity-mode cavity: the stable region with the largest integral of N / r
     { let best = 0, cur = 0, i0 = 0, bi = [0, 0], nmax = 0; for (let i = 1; i < n; i++) { const ok = m.N2[i] > 0 && m.N2[i - 1] > 0 && m.x[i] < 0.98; if (ok) { if (!cur) i0 = i - 1; cur += 0.5 * (Math.sqrt(m.N2[i]) + Math.sqrt(m.N2[i - 1])) * (m.lx[i] - m.lx[i - 1]); } if (!ok || i === n - 1) { if (cur > best) { best = cur; bi = [i0, i - 1]; } cur = 0; } }

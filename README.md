@@ -115,8 +115,9 @@ corona.
   rotation and against it run in opposite directions.
 - The Sun preset is calibrated (`node tools/fit.js sun alpha,Xc R=1,L=1`). Against the measured
   solar frequencies of Broomhall et al. 2009 (BiSON, `web/seismo-data.js`), 81 modes of degree 0
-  to 3 match with differences from −4 µHz at low frequency to +31 µHz at high frequency (root
-  mean square 14 µHz). The growth with frequency is the usual effect of crude surface layers.
+  to 3 match with differences from −5 µHz at low frequency to +7 µHz at high frequency (root
+  mean square 3.5 µHz). Without the grey atmosphere that the mode calculation adds above the
+  photosphere the high frequencies were up to 31 µHz too high.
 - Red giant and AGB presets: radial modes only. Stars whose core gravity waves are too short for
   the mesh get no non-radial modes, and the page says so.
 
@@ -170,7 +171,8 @@ small.
   runs through a cycle in under a minute. There is no resolved 3D MHD.
 - The four tachocline layer thicknesses are scaling estimates, except the shear layer.
 - The oscillations are adiabatic: frequencies, but not which modes are excited or how strongly.
-  The surface condition is zero pressure change at the photosphere, with no atmosphere.
+  The surface condition is zero pressure change at the top of a grey atmosphere (optical depth
+  0.001); there is no turbulent pressure, and no empirical surface correction is applied.
 - Wind and pulsation numbers are fitted relations applied to the model's mass, radius and
   brightness.
 

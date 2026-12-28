@@ -24,5 +24,5 @@ const rr = SM.analyse(SM.star(SM.withOmega(PD.rrlyrae.p, PD.rrlyrae.u)).profile(
 console.log('sun convection zone base', base.toFixed(3), '| rrlyrae pulsation', JSON.stringify(rr.puls || rr.pulsation || null).slice(0, 120));
 { const sp = SM.star(SM.withOmega(PD.sun.p, PD.sun.u)).profile(PD.sun.u, 0.012), se = globalThis.StarSeismo.analyse(sp, { lmax: 2 }); let q = 0, c = 0; // solar frequencies against BiSON
   for (const [n, ...f] of globalThis.SOLAR_MODES) f.forEach((obs, l) => { const md = se.modes.find(v => v.l === l && v.n === n); if (obs && md) { q += (md.nu - obs) ** 2; c++; } });
-  const rms = Math.sqrt(q / Math.max(c, 1)); console.log('sun modes matched', c, 'rms difference', rms.toFixed(1), 'uHz, large separation', se.dnu.toFixed(1), 'small separation', se.d02.toFixed(2)); if (c < 55 || rms > 25 || !(se.d02 > 6 && se.d02 < 12)) fail('sun', 'oscillation frequencies'); }
+  const rms = Math.sqrt(q / Math.max(c, 1)); console.log('sun modes matched', c, 'rms difference', rms.toFixed(1), 'uHz, large separation', se.dnu.toFixed(1), 'small separation', se.d02.toFixed(2)); if (c < 55 || rms > 8 || !(se.d02 > 6 && se.d02 < 12)) fail('sun', 'oscillation frequencies'); }
 console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0);
