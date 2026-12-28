@@ -5,11 +5,17 @@
   const PRESETS = [
     ['sun', 'Sun', 'G2 dwarf. Radiative interior under a convective envelope, with the tachocline between them near 0.71 of the radius.'],
     ['sunevo', 'Sun, evolved from birth', 'A 1 solar mass star evolved from a uniform start for 4.57 billion years. Its starting helium and mixing length were chosen so that it has the Sun\'s radius and brightness at that age.'],
+    ['alphacena', 'Alpha Centauri A', 'Measured mass (1.079 Suns) and metals ([Fe/H] +0.26), evolved from birth until it has the measured radius of 1.223 Suns. Hot enough at the centre for the CNO cycle to start taking over from the pp chain.'],
+    ['cyg16a', '16 Cygni A', 'The best-measured Sun-like star after the Sun (Kepler). Measured mass (1.057 Suns) and metals ([Fe/H] +0.10), evolved from birth until it has the measured radius of 1.216 Suns.'],
+    ['deltapav', 'Delta Pavonis', 'Classed as a G8 subgiant, but metal-rich ([Fe/H] +0.37). Measured mass (1.07 Suns), evolved from birth until it has the measured radius of 1.197 Suns: the model is then at the very end of core hydrogen burning, still compact like a dwarf.'],
+    ['tauceti', 'Tau Ceti', 'Metal-poor G8 dwarf ([Fe/H] -0.55). Measured mass (0.80 Suns), evolved from birth until it has the measured radius of 0.80 Suns. The model comes out about 150 K hotter and 13% brighter than measured.'],
+    ['proxima', 'Proxima Centauri', 'Red dwarf of 0.122 Suns: convective from centre to surface, so it has no tachocline. The model is about 13% too large and 650 K too cool: its gas physics is crude for stars this cool and dense.'],
     ['richdwarf', 'Metal-rich dwarf (0.9 Suns, 2.5× solar metals)', 'More metals make the gas more opaque, so the star is cooler and its convective envelope deeper.'],
     ['subdwarf', 'Metal-poor subdwarf (0.7 Suns, 1/30 solar metals)', 'Few metals make the gas transparent: hotter and smaller than a normal dwarf of its mass, with a shallow convective envelope.'],
     ['procyon', 'Procyon A', 'F5 star near the end of core hydrogen burning: small convective core, thin convective envelope.'],
     ['sirius', 'Sirius A', 'A1 dwarf: convective core, radiative envelope with only thin ionisation-driven convective shells near the surface.'],
-    ['altair', 'Altair', 'A7 dwarf spinning at about 90% of break-up: flattened, with hot poles and a cool equator.'],
+    ['altair', 'Altair (fast-spinning Delta Scuti star)', 'A7 dwarf spinning at about 90% of break-up: flattened, with hot poles and a cool equator. It is also the brightest Delta Scuti pulsator, though this model comes out just hotter than the page\'s instability strip.'],
+    ['deltascuti', 'Delta Scuti (slow rotator)', 'A 2.25 solar mass star near the end of core hydrogen burning, inside the instability strip. Modelled on Delta Scuti itself; the model is about 10% smaller and fainter than measured.'],
     ['vega', 'Vega', 'A0 dwarf seen nearly pole-on, spinning fast: convective core, radiative envelope.'],
     ['achernar', 'Achernar', 'B star spinning near break-up, among the most flattened stars known.'],
     ['ostar', 'O star (25 Suns)', 'Large convective core, radiative envelope held up partly by radiation pressure, a fast line-driven wind.'],
@@ -18,11 +24,12 @@
     ['lowrgb', 'Red giant, low on the branch', 'A 1.3 solar mass star early on the red giant branch (about 5.6 radii), like the red giants Kepler measured. Its dipole modes are mixed: sound waves in the envelope coupled to gravity waves in the core.'],
     ['redgiant', 'Red giant (1.1 Suns)', 'Envelope model: a small inert helium core, a hydrogen-burning shell and a convective envelope filling almost the whole star.'],
     ['rrlyrae', 'RR Lyrae star', 'Old metal-poor star burning helium in its core, inside the instability strip: it pulsates with a period near half a day.'],
+    ['cepheid', 'Cepheid (Delta Cephei)', 'Yellow supergiant of 5.2 Suns in the instability strip. Envelope model with the measured radius (43 Suns) and brightness imposed; the core is inert and not realistic. The model\'s own fundamental mode has a period of 5.1 days (measured 5.37).'],
     ['agb', 'AGB star', 'Envelope model: carbon-oxygen core, helium and hydrogen shells and a huge convective envelope that pulsates slowly and blows a dusty wind.'],
     ['wolfrayet', 'Wolf-Rayet star (12 Suns)', 'A massive star stripped of its hydrogen: helium burning in a large convective core, and a dense fast wind.'],
   ];
   const SL = [
-    ['M', 'Mass (Suns)', 0.3, 40, true], ['L', 'Brightness (Suns)', 10, 12000, true], ['Z', 'Metals (mass fraction)', 0.0001, 0.06, true], ['Xs', 'Surface hydrogen', 0, 0.76, false], ['Xc', 'Core hydrogen left', 0, 0.76, false],
+    ['M', 'Mass (Suns)', 0.1, 40, true], ['L', 'Brightness (Suns)', 10, 12000, true], ['Z', 'Metals (mass fraction)', 0.0001, 0.06, true], ['Xs', 'Surface hydrogen', 0, 0.76, false], ['Xc', 'Core hydrogen left', 0, 0.76, false],
     ['qc', 'Burnt core (fraction of mass)', 0, 0.85, false], ['alpha', 'Convective mixing length', 1, 2.6, false], ['rot', 'Rotation (fraction of break-up)', 0, 0.97, false]];
   const FSL = [['alpha', 'Dynamo (alpha effect)', 0, 3, 1], ['lambda', 'Convective angular-momentum transport', 0, 3, 1], ['flow', 'Meridional flow', 0, 3, 1], ['fossil', 'Fossil field in radiative zones', 0, 3, 1], ['maxwell', 'Magnetic force on rotation', 0, 3, 1], ['speed', 'Speed of the flow model', 0.005, 1, 0.04]];
   const FIELDS = [['zones', 'Layers and tachoclines'], ['T', 'Temperature'], ['eps', 'Nuclear burning'], ['comp', 'Composition'], ['grad', 'Stable or convective'], ['vconv', 'Convective speed'], ['omega', 'Rotation rate'], ['B', 'Toroidal magnetic field'], ['A', 'Poloidal magnetic field']];

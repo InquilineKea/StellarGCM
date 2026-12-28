@@ -132,7 +132,7 @@
     }
     // Envelope model for giants: the luminosity is given. The radius is chosen so that the envelope, integrated inward, meets an inert
     // isothermal core of the given mass with the same radius, pressure and temperature (the method of Paczynski's envelope models).
-    function giant(L, lnR0) {
+    function giant(L, lnR0, fixed) {
       const at = (lR) => inward(Math.exp(lR), L, null);
       let a = lnR0 - 3, b = lnR0 + 3, core = null, env = null, lnPc = 0;
       const coreFor = (en) => { // central pressure for which the core has the envelope's base pressure at the fitting mass
@@ -140,15 +140,20 @@
         for (let it = 0; it < 50; it++) { const mid = 0.5 * (lo + hi); o = outward(Math.exp(mid), Tc, null, L); if (o && o.y[0] > en.x) hi = mid; else lo = mid; }
         lnPc = 0.5 * (lo + hi); return outward(Math.exp(lnPc), Tc, null, L);
       };
+      if (fixed) { // radius imposed: the core is matched in pressure only, and the radii of core and envelope base are left unequal
+        env = at(lnR0); if (!env) return null; core = coreFor(env); if (!core) return null;
+        return { u: [lnPc, env.y[3], lnR0, Math.log(L)], gap: [core.x - env.y[0], core.y[0] - env.x] };
+      }
       // the envelope's base radius falls from a large value (the envelope holds all the mass) to a small one as the star shrinks
       let rc = Math.log(0.02 * C.Rsun);
       for (let outer = 0; outer < 6; outer++) {
         let lo = a, hi = b;
+        for (let x = b - 0.1; x > a; x -= 0.1) { const en = at(x); if (en && en.y[0] <= rc) { lo = x; break; } hi = x; } // the largest star whose envelope reaches down to the core: smaller ones can cross again
         for (let it = 0; it < 60; it++) { const mid = 0.5 * (lo + hi), en = at(mid); if (!en || en.y[0] > rc) hi = mid; else lo = mid; if (hi - lo < 1e-13) break; }
         env = at(lo) || at(hi); if (!env) return null; core = coreFor(env); if (!core) return null;
         if (Math.abs(core.x - rc) < 1e-4) { rc = core.x; break; } rc = core.x;
       }
-      const lR = Math.log(Math.exp(env.y[0])) * 0 + (function () { let lo = a, hi = b; for (let it = 0; it < 60; it++) { const mid = 0.5 * (lo + hi), en = at(mid); if (!en || en.y[0] > rc) hi = mid; else lo = mid; if (hi - lo < 1e-13) break; } return lo; })();
+      const lR = Math.log(Math.exp(env.y[0])) * 0 + (function () { let lo = a, hi = b; for (let x = b - 0.1; x > a; x -= 0.1) { const en = at(x); if (en && en.y[0] <= rc) { lo = x; break; } hi = x; } for (let it = 0; it < 60; it++) { const mid = 0.5 * (lo + hi), en = at(mid); if (!en || en.y[0] > rc) hi = mid; else lo = mid; if (hi - lo < 1e-13) break; } return lo; })();
       return { u: [lnPc, env.y[3], lR, Math.log(L)], gap: [core.x - env.y[0], core.y[0] - env.x] };
     }
     return { solve, profile, mismatch, outward, inward, photosphere, giant };

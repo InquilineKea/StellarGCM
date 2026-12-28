@@ -4,6 +4,7 @@
   const C = { G: 6.674e-8, c: 2.998e10, a: 7.5657e-15, k: 1.3807e-16, mH: 1.6726e-24, me: 9.109e-28, h: 6.626e-27, sigma: 5.6704e-5,
     Msun: 1.989e33, Rsun: 6.957e10, Lsun: 3.828e33, eV: 1.602e-12, yr: 3.156e7 };
   const SAHA = Math.pow(2 * Math.PI * C.me * C.k / (C.h * C.h), 1.5), CHI = [13.598 * C.eV, 24.587 * C.eV, 54.418 * C.eV];
+  const DH2 = 4.478 * C.eV; // dissociation energy of molecular hydrogen
   const K1 = 9.91e12, K2 = 1.231e15; // degenerate electron pressure, non-relativistic and relativistic limits, P = K (rho/mu_e)^(5/3 or 4/3)
 
   // ---- opacity tables ------------------------------------------------------------------------------
@@ -39,7 +40,7 @@
         s += (a ? wX : 1 - wX) * (b ? wZ : 1 - wZ) * f;
       }
       kr = Math.pow(10, s * 1e-3);
-      if (lR > 1) { const w = Math.min(1, (lR - 1) / 0.5); kr = Math.exp((1 - w) * Math.log(kr) + w * Math.log(kapAnalytic(rho, T, X, Z))); } // dense corner
+      if (lR > 1) kr *= kapAnalytic(rho, T, X, Z) / kapAnalytic(rho * Math.pow(10, 1 - lR), T, X, Z); // denser than the tables: their edge value, carried on with the density trend of the formula
     }
     const kc = kapCond(rho, T, zbar || 1.2);
     return kr * kc / (kr + kc);
@@ -50,8 +51,8 @@
   // density switch for pressure ionisation; metals fully ionised.
   function ionise(rho, T, X, Y, Z, o) { // electrons per gram and ionisation energy per gram
     const nH = X / C.mH, nHe = Y / (4 * C.mH), nZe = Z / (2 * C.mH), kT = C.k * T;
-    const fpi = rho * rho / (rho * rho + 0.01); // pressure ionisation above about 0.1 g/cm3
-    if (T > 3e6 || kT > 4 * CHI[2]) { o.ne = nH + 2 * nHe + nZe; o.ei = nH * CHI[0] + nHe * (CHI[1] + CHI[2]); o.yH = 1; o.yHe1 = 0; o.yHe2 = 1; return o; }
+    const fpi = rho * rho / (rho * rho + 0.25); // pressure ionisation above about 0.5 g/cm3
+    if (T > 3e6 || kT > 4 * CHI[2]) { o.nH2 = 0; o.eH2 = 0; o.ne = nH + 2 * nHe + nZe; o.ei = (1 - fpi) * (nH * CHI[0] + nHe * (CHI[1] + CHI[2])); o.yH = 1; o.yHe1 = 0; o.yHe2 = 1; return o; }
     const s = SAHA * Math.pow(T, 1.5), kH = s * Math.exp(-CHI[0] / kT), k1 = 4 * s * Math.exp(-CHI[1] / kT), k2 = s * Math.exp(-CHI[2] / kT);
     const nM = 1e-4 * (Z / 0.02) / C.mH, kM = 2 * s * Math.exp(-7.6 * C.eV / kT); // easily ionised metals (Na, Mg, Al, Si, Fe): the electrons of cool photospheres
     const ntot = nH + 2 * nHe + nZe; let lo = Math.log(1e-16 * ntot), hi = Math.log(ntot), yH = 0, y1 = 0, y2 = 0, ne = 0;
@@ -62,15 +63,24 @@
       const m = kM / nev, f = nH * yH + nHe * (y1 + 2 * y2) + nM * m / (1 + m) + nZe * y2 - ne; // the other metal electrons follow helium's second ionisation
       if (f > 0) lo = x; else hi = x; if (hi - lo < 1e-10) break;
     }
-    o.ne = ne; o.ei = nH * yH * CHI[0] + nHe * (y1 * CHI[1] + y2 * (CHI[1] + CHI[2])); o.yH = yH; o.yHe1 = y1; o.yHe2 = y2; return o;
+    o.ne = ne; o.ei = (1 - fpi) * (nH * yH * CHI[0] + nHe * (y1 * CHI[1] + y2 * (CHI[1] + CHI[2]))); o.yH = yH; // pressure ionisation frees electrons by lowering the binding energy, so it costs none o.yHe1 = y1; o.yHe2 = y2;
+    // molecular hydrogen: dissociation equilibrium of the neutral atoms (rigid rotor and harmonic vibration), switched off with pressure ionisation.
+    // Without it the cool dense envelopes of red dwarfs come out too hot inside and the stars too large.
+    o.nH2 = 0; o.eH2 = 0;
+    if (T < 2.5e4 && yH < 0.999999) {
+      const N = rho * nH * (1 - yH), zint = (T / 170.8) / (1 - Math.exp(-6210 / T)), K = Math.pow(Math.PI * C.mH * kT / (C.h * C.h), 1.5) * 4 / zint * Math.exp(-DH2 / kT);
+      const q = K / (2 * N), f = (1 - fpi) * 2 / (2 + q + Math.sqrt(q * (4 + q)));
+      o.nH2 = nH * (1 - yH) * f / 2; o.eH2 = o.nH2 * (kT + C.k * 6210 / (Math.exp(6210 / T) - 1) - DH2);
+    }
+    return o;
   }
   const _io = {};
   function pressure(rho, T, X, Y, Z, AZ, o) { // P and specific enthalpy pieces at (rho, T)
     ionise(rho, T, X, Y, Z, _io);
-    const ni = X / C.mH + Y / (4 * C.mH) + Z / (AZ * C.mH), x = rho * _io.ne * C.mH; // x = rho / mu_e
+    const ni = X / C.mH + Y / (4 * C.mH) + Z / (AZ * C.mH) - _io.nH2, x = rho * _io.ne * C.mH; // x = rho / mu_e
     const pid = rho * _io.ne * C.k * T, pdg = K1 * Math.pow(x, 5 / 3) / Math.sqrt(1 + (K1 / K2) * (K1 / K2) * Math.pow(x, 2 / 3));
     const pe = Math.sqrt(pid * pid + pdg * pdg), pi = rho * ni * C.k * T, pr = C.a * T * T * T * T / 3;
-    o.P = pi + pe + pr; o.u = (1.5 * pi + 1.5 * pe + 3 * pr) / rho + _io.ei; o.ne = _io.ne; o.yH = _io.yH; o.yHe2 = _io.yHe2; o.yHe1 = _io.yHe1;
+    o.P = pi + pe + pr; o.u = (1.5 * pi + 1.5 * pe + 3 * pr) / rho + _io.ei + _io.eH2; o.fH2 = 2 * _io.nH2 * C.mH / (X + 1e-30); o.ne = _io.ne; o.yH = _io.yH; o.yHe2 = _io.yHe2; o.yHe1 = _io.yHe1;
     o.beta = (pi + pe) / o.P; o.deg = pdg / (pid + 1e-300); o.mu = 1 / ((ni + _io.ne) * C.mH);
     return o;
   }
@@ -94,7 +104,7 @@
     const h0 = _p.u + P / rho; o.rho = rho; o.mu = _p.mu; o.beta = _p.beta; o.deg = _p.deg; o.yH = _p.yH; o.yHe1 = _p.yHe1; o.yHe2 = _p.yHe2; o.ne = _p.ne;
     const e = 2e-4, T2 = T * (1 + e), r2 = rhoOf(P, T2, X, Y, Z, AZ, rho); pressure(r2, T2, X, Y, Z, AZ, _p);
     const h2 = _p.u + P / r2;
-    o.cp = (h2 - h0) / (T * e); o.delta = -Math.log(r2 / rho) / Math.log(1 + e); o.gradAd = P * o.delta / (T * rho * o.cp);
+    o.cp = (h2 - h0) / (T * e); o.delta = -Math.log(r2 / rho) / Math.log(1 + e); o.gradAd = Math.min(0.4, P * o.delta / (T * rho * o.cp)); // the density switch for pressure ionisation would otherwise push it above the ideal-gas value
     return o;
   }
 
