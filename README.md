@@ -136,11 +136,23 @@ corona.
   the mesh is refined in the core and the mixed modes are computed in a window of about five
   large separations around the frequency of maximum power. The "Red giant, low on the branch"
   preset (1.3 Suns, 5.6 radii, 14 Suns bright) has about 8 per order, with a period spacing of
-  69 s; the measured spacing in comparable Kepler giants is around 80 s (from memory). Degrees 2
-  and 3 there, and all non-radial degrees in the luminous red giant (about 600 dipole mixed
+  69 s; the measured spacing in comparable Kepler giants is around 80 s (from memory). Degree 2
+  there (14 per order) is computed too, in a window half as wide. Degree 3
+  there, and all non-radial degrees in the luminous red giant (about 600 dipole mixed
   modes per order), are computed as envelope modes only: the core is left out behind a wall at
   the top of the gravity-wave cavity. The AGB preset has radial modes only. The cores of these
   envelope models are inert and isothermal, so core-sensitive numbers are indicative.
+
+- Mixed modes one by one: for the low red giant the page charts the period difference between
+  each pair of neighbouring mixed modes against frequency, with the spacing expected from the
+  pair's core share of the mode energy, and a period échelle diagram. The coupling between core
+  and envelope is read from the most envelope-like mode of each radial order (core share
+  1 / (1 + 1 / (q N)), N mixed modes per order): about 0.14 for degree 1, an upper estimate, and
+  0.012 for degree 2 from two modes only. The spacings zigzag by about 15% with a period of
+  about three modes. This is the same at mesh steps of 0.012 and 0.006 (and shifted by one mode
+  at 0.003), so it comes from the model, whose composition changes in sharp steps (a buoyancy
+  glitch); it scatters the period échelle. Subgiants have fewer than one mixed mode per order,
+  so they get no spacing chart.
 
 **Evolution on the main sequence** (`evolve` in `web/models.js`, `tools/evolve.js`, `tools/suncal.js`)
 

@@ -81,14 +81,14 @@
   }
   // Gravity-wave cavity: the stable region with the largest integral of N / r. Returns that integral and the node range.
   function cavity(m) { let best = 0, cur = 0, i0 = 0, bi = [0, 0]; const n = m.n; for (let i = 1; i < n; i++) { const ok = m.N2[i] > 0 && m.N2[i - 1] > 0 && m.x[i] < 0.98; if (ok) { if (!cur) i0 = i - 1; cur += 0.5 * (Math.sqrt(m.N2[i]) + Math.sqrt(m.N2[i - 1])) * (m.lx[i] - m.lx[i - 1]); } if (!ok || i === n - 1) { if (cur > best) { best = cur; bi = [i0, i - 1]; } cur = 0; } } return { best, bi }; }
-  const DENSE2 = 12; // the same limit for degrees 2 and 3, whose mixed modes are denser and barely visible in real stars
+  const DENSE2 = 12, DENSEL = [0, 0, 16, 12]; // the same limit for degree 2 (16) and degree 3 (12), whose mixed modes are denser and barely visible in real stars
   const DENSE = 40; // more mixed modes than this per radial order: only the envelope modes are computed
   function density(m, l) { const cv = cavity(m), dPi = cv.best > 0 ? 2 * Math.PI * Math.PI / cv.best / Math.sqrt(l * (l + 1)) : 0, Ms = m.M / C.Msun, Rs = m.R / C.Rsun, numax = 3090e-6 * Ms / (Rs * Rs) / Math.sqrt(m.Teff / 5777); return dPi > 0 ? 1 / (2 * m.T) / (numax * numax * dPi) : 0; }
   // Finer mesh in the core, so that gravity waves near the frequency of maximum power are resolved (at most 0.4 radians of phase per step).
   // Only done where the mixed modes are few enough per radial order to be worth computing: subgiants and low-luminosity red giants.
   function tune(m, lmax) {
     lmax = lmax === undefined ? 3 : lmax; if (lmax < 1 || m.tuned) return m; const Ms = m.M / C.Msun, Rs = m.R / C.Rsun, numax = 3090e-6 * Ms / (Rs * Rs) / Math.sqrt(m.Teff / 5777), dnu = 1 / (2 * m.T);
-    let lt = 0; for (let l = 1; l <= lmax; l++) { const d = density(m, l); if (d > 1.5 && d <= (l === 1 ? DENSE : DENSE2)) lt = l; } if (!lt) return m;
+    let lt = 0; for (let l = 1; l <= lmax; l++) { const d = density(m, l); if (d > 1.5 && d <= (l === 1 ? DENSE : DENSEL[l] || DENSE2)) lt = l; } if (!lt) return m;
     const w = 2 * Math.PI * Math.max(numax - 3.2 * dnu, 0.6 * dnu), L = Math.sqrt(lt * (lt + 1)), n = m.n, sub = new Int32Array(n); let tot = n;
     for (let i = 0; i < n - 1; i++) { const ph = m.N2[i] > 0 && m.x[i] < 0.98 ? L * Math.sqrt(Math.max(m.N2[i], m.N2[i + 1])) * (m.lx[i + 1] - m.lx[i]) / w : 0; sub[i] = Math.max(1, Math.min(200, Math.ceil(ph / 0.4))); tot += sub[i] - 1; }
     if (tot === n || tot > 60000) return m;
@@ -117,9 +117,9 @@
     for (let l = 1; l <= lmax; l++) { const L = Math.sqrt(l * (l + 1)), res = L * dl / (2 * Math.PI * 0.8) * MU, lo2 = opt.lo || (lo < out.numax - 7 * out.dnuAs ? lo : Math.max(res, out.numax - 7 * out.dnuAs, 0.6 * out.dnuAs)); // res: lowest frequency whose gravity waves the mesh resolves
       const dens = density(m, l), giantLike = dens > 3 && out.gcav[1] < 0.3; out.mixPerOrder[l] = dens; let i0 = 0, a = lo2, b = hiNu, max = 60;
       if (giantLike && rad.length < 4) { if (l === 1) out.warn.push('non-radial modes: only ' + rad.length + ' radial overtones lie below the cut-off, too few for a regular pattern'); continue; }
-      if (giantLike && (dens > (l === 1 ? DENSE : DENSE2) || res > lo2 * 1.001)) { i0 = m.iEnv; out.envOnly.push(l); a = Math.max(0.6 * out.dnuAs, out.numax - 4.5 * out.dnuAs); b = Math.min(hiNu, out.numax + 4.5 * out.dnuAs); } // envelope modes only
+      if (giantLike && (dens > (l === 1 ? DENSE : DENSEL[l] || DENSE2) || res > lo2 * 1.001)) { i0 = m.iEnv; out.envOnly.push(l); a = Math.max(0.6 * out.dnuAs, out.numax - 4.5 * out.dnuAs); b = Math.min(hiNu, out.numax + 4.5 * out.dnuAs); } // envelope modes only
       else if (res > lo2 * 1.001 || lo2 >= hiNu) { out.warn.push('l=' + l + ': gravity waves in the core are too short for the mesh below ' + res.toFixed(0) + ' microhertz'); continue; }
-      else if (giantLike) { a = Math.max(lo2, out.numax - 2.6 * out.dnuAs); b = Math.min(hiNu, out.numax + 2.6 * out.dnuAs); max = 200; }
+      else if (giantLike) { const hw = l === 1 ? 2.6 : 1.3; a = Math.max(lo2, out.numax - hw * out.dnuAs); b = Math.min(hiNu, out.numax + hw * out.dnuAs); max = 200; } // degree 2 and 3: a narrower window, their modes are twice as dense
       const jf = Math.max(ifit, i0 + 4), fn = (nu) => nonradial(m, l, m.w2of(nu * 1e-6), jf, i0), st = (nu) => i0 ? step : Math.min(step, out.dPi1 > 0 ? nu * nu * 1e-6 * out.dPi1 / L / 8 : step);
       for (const nu of roots(fn, a, b, st, max)) { const e = eigen(m, l, m.w2of(nu * 1e-6), jf, i0), nn = e.np - e.ng, mode = { l, nu, n: nn, np: e.np, ng: e.ng }; if (i0) { mode.env = 1; mode.n = e.np; mode.ng = 0; }
         // inertia and rotational kernel pieces on a thinned mesh: rho x^2 (xi_r^2, xi_h^2, xi_r xi_h)
