@@ -138,5 +138,17 @@
     function setParams(p) { Object.assign(P, p); setup(); dtMax = stable(); }
     return { get fluxTransport() { return !!FT; }, NR, NT, rc, re, th, Om, B, A, BR, BT, eta, ur, ut, conv, alp, step, advance, diag, setParams, seedField, get time() { return time; }, get dtMax() { return dtMax; }, params: P };
   }
-  g.StarDynamics = { makeDynamics };
+  // Numbers describing a rotation field (Om on NR x NT cells, in units of the mean rate; nu = mean rate in nHz), for comparison with helioseismology:
+  // surface fit c0 + c2 s^2 + c4 s^4 in s = sin(latitude), rate deep in the radiative zone,
+  // and the radius and rate of fastest rotation at the equator.
+  function rotationSummary(f, nu) {
+    const NR = f.NR, NT = f.NT, Om = f.Om, rc = f.rc, th = f.th, top = (NR - 1) * NT, S = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], b = [0, 0, 0];
+    for (let j = 0; j < NT; j++) { const s2 = Math.cos(th[j]) ** 2, v = [1, s2, s2 * s2], w = Math.sin(th[j]); for (let a = 0; a < 3; a++) { b[a] += w * v[a] * Om[top + j]; for (let c = 0; c < 3; c++) S[a][c] += w * v[a] * v[c]; } }
+    const det3 = (m) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]), D = det3(S);
+    const fit = [0, 1, 2].map((k) => det3(S.map((row, a) => row.map((v, c) => c === k ? b[a] : v))) / D * nu);
+    const col = (lat) => { const j = Math.max(0, Math.min(NT - 1, Math.round((90 - lat) / 180 * NT - 0.5))), y = []; for (let i = 0; i < NR; i++) y.push(Om[i * NT + j]); return y; };
+    const eq = col(0); let im = 0, id = 0; for (let i = 0; i < NR; i++) { if (eq[i] > eq[im]) im = i; if (Math.abs(rc[i] - 0.5) < Math.abs(rc[id] - 0.5)) id = i; } let deep = 0; for (let j = 0; j < NT; j++) deep += Om[id * NT + j] / NT;
+    return { fit, eq: (fit[0]), lat60: fit[0] + 0.75 * fit[1] + 0.5625 * fit[2], deep: deep * nu, rDeep: rc[id], rFast: rc[im], fast: eq[im] * nu, rin: rc[0] };
+  }
+  g.StarDynamics = { makeDynamics, rotationSummary };
 })(typeof self !== 'undefined' ? self : globalThis);

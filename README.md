@@ -211,13 +211,20 @@ the papers.
 
 | Preset | Model: radius, brightness, temperature, age | Measured | Large separation, model (µHz) |
 |---|---|---|---|
-| Alpha Centauri A | 1.224, 1.48, 5,754 K, 6.9 Gyr | 1.223, 1.51, 5,748 K, about 6.2 Gyr | 104.7 |
+| Alpha Centauri A | 1.223, 1.52, 5,796 K, 4.6 Gyr | 1.223, 1.51, 5,748 K, about 6.2 Gyr | 104.7 |
 | 16 Cygni A | 1.218, 1.56, 5,844 K, 6.8 Gyr | 1.216, 1.55, 5,830 K, 6.8 ± 0.4 Gyr (Metcalfe et al. 2012) | 104.4 |
 | Delta Pavonis | 1.198, 1.32, 5,656 K, 7.4 Gyr | 1.197, 1.24, about 5,600 K | 107.6 (frequency of maximum power 2,330) |
 | Tau Ceti | 0.800, 0.54, 5,536 K, 8.8 Gyr | 0.80, 0.48, 5,382 K, 8 to 10 Gyr | 168.6 |
 | Proxima Centauri | 0.184, 0.00070, 2,188 K | 0.162, 0.00157, 2,833 K | 652 |
 | Delta Scuti (slow) | 3.69, 32.9, 7,194 K | 4.1 to 4.3, 36 to 39, about 7,000 K | 24 |
 | Cepheid (Delta Cephei) | 43, 1,949 (both imposed), 5,849 K | 41 to 45, 1,949, 5,500 to 6,600 K over the cycle | fundamental period 5.07 d (measured 5.37) |
+
+Alpha Centauri A is the exception to "mass and metals are the measured ones". With the measured
+metals ([Fe/H] +0.26) and the Sun's mixing length the model only reaches the measured radius at
+6.9 Gyr with the core hydrogen gone (0.005). The preset instead uses metals at the low end of the
+measured range (0.027, [Fe/H] about +0.2), starting helium 0.303 and mixing length 1.7, all chosen
+by hand. It then has the measured radius at 4.6 Gyr with core hydrogen 0.14, 14% of its energy
+from the CNO cycle, a centre at 18.3 million K and no convective core.
 
 Delta Pavonis reaches its measured radius with core hydrogen at 0.002: the very end of the main
 sequence, still compact. Its model frequency of maximum power, 2,330 µHz, is five times that
@@ -263,6 +270,31 @@ so its onset is good to about 0.05 Suns; small cores in starting models at 1.1 t
 by mid-life. Tracks with a convective core take small steps and stop after 400, so the later stages
 have gaps above 1.25 Suns. No mixing beyond convective boundaries, no helium settling, no rotation.
 
+## Internal rotation against the measured Sun
+
+With a Sun preset loaded, the note under "Rotation rate through the star" compares the flow model
+with helioseismology (`node tools/rotcheck.js sun` prints the same numbers). Measured values are
+as quoted in Howe 2009 (Living Reviews in Solar Physics 6, 1): surface plasma rate
+452 - 49 s² - 84 s⁴ nHz with s the sine of latitude, a shear layer centred at 0.693 of the radius
+and 0.039 thick, and an interior near 435 nHz.
+
+| Quantity | Flow model | Measured |
+|---|---|---|
+| Surface, equator | 440 to 443 nHz | 452 nHz |
+| Surface, 60° latitude | 417 to 437 nHz (still drifting when read) | 368 nHz |
+| Equator minus 60° | 7 to 24 nHz | 84 nHz |
+| Radiative interior | 457 to 459 nHz, uniform | about 435 nHz, uniform |
+| Equator, surface minus base of the convection zone | -23 to -25 nHz | about 0 |
+| Fastest rotation at the equator | at 0.715 of the radius | near 0.95 |
+
+The outline is right: a faster equator, a uniformly rotating interior, and the change between
+them in a thin layer at the base of the convection zone. The amounts are not. The contrast in
+latitude is a quarter of the Sun's or less, the rate falls outward through the convection zone
+where the Sun's stays nearly constant, the interior turns faster than the surface instead of at
+the rate of the mid latitudes, and there is no near-surface shear layer. Raising the model's
+turbulent angular-momentum transport sixfold gives the right contrast in latitude (about 120 nHz)
+but makes the fall with depth four times worse, so it was left alone.
+
 ## Rossby and inertial waves
 
 Slow waves restored by the Coriolis force, with periods of months. The left panel draws one on the
@@ -293,8 +325,8 @@ surface rotation falls off less toward the poles than the Sun's, so low orders h
 - Rotation changes the structure only through a spherical average; the 2D shape is drawn from
   the Roche model, not solved.
 - The flow model is a mean-field model with tuned coefficients. Its rotation patterns and
-  magnetic cycles are qualitative and have not been compared with helioseismology or published
-  dynamo benchmarks. In fast rotators with thin surface convection zones it shows almost no field.
+  magnetic cycles are qualitative. Its rotation is compared with the Sun's above and is too weak
+  in latitude; the cycles have not been compared with published dynamo benchmarks. In fast rotators with thin surface convection zones it shows almost no field.
 - Stars with a deep outer convection zone (the Sun, the dwarfs, subgiants and giants) run as a
   flux-transport dynamo: the poloidal field is made near the surface from the toroidal field stored
   at the base of the zone, the magnetic diffusivity in the bulk of the zone is 4% of the convective
