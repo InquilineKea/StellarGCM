@@ -105,9 +105,33 @@
       const sh = t.layers[2].d; if (sh > 0) out.push([t.r - 0.5 * sh, t.r + 0.5 * sh, 2, ti]); }); return out;
   }
   function fieldAt(F, i0, i1, fi, j0, j1, fj, NT) { return lerp(lerp(F[i0 * NT + j0], F[i0 * NT + j1], fj), lerp(F[i1 * NT + j0], F[i1 * NT + j1], fj), fi); }
+  // ---- one grid cell, marked on the star and described ------------------------------------------------------------------------------
+  // The flow model's cells are rings around the axis (it has no longitude), so the sector drawn on the surface is only a marker.
+  let sel = null, lastCell = 0;
+  function cellEdges() { if (!snap) return null; const NR = snap.NR, rc = snap.rc, re = new Float64Array(NR + 1); for (let i = 1; i < NR; i++) re[i] = 0.5 * (rc[i - 1] + rc[i]); re[0] = Math.max(0, 2 * rc[0] - re[1]); re[NR] = 1; return re; }
+  function onPick(h) { const st = cur.star; if (!h || !st || !view.map) return; const NT = snap ? snap.NT : 40, n = st.x.length, re = cellEdges();
+    const j = clamp(Math.floor(h.colat / Math.PI * NT), 0, NT - 1), k = Math.floor((((h.lon % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / (Math.PI / NT)), x = h.face ? interp(view.map.s, view.map.x, h.s) : 1;
+    let i = -1, is = 0; if (re && x >= re[0]) { i = 0; while (i < snap.NR - 1 && re[i + 1] <= x) i++; } else { while (is < n - 2 && st.x[is + 1] <= x) is++; }
+    sel = { face: h.face, i, is, j, k }; lastCell = 0; }
+  function cellFrame(now) { const S = view.S, st = cur.star, el = $('cellinfo'); if (!sel || !st || !view.map) { S.selP[2] = 0; el.hidden = true; return; }
+    const NT = snap ? snap.NT : 40, n = st.x.length, re = cellEdges(), flowCell = sel.i >= 0 && re, i = flowCell ? Math.min(sel.i, snap.NR - 1) : -1, is = Math.min(sel.is, n - 2), j = Math.min(sel.j, NT - 1);
+    const x0 = flowCell ? re[i] : st.x[is], x1 = flowCell ? re[i + 1] : st.x[is + 1], sm = (x) => interp(view.map.x, view.map.s, x); let s0 = sm(x0), s1 = sm(x1); if (s1 - s0 < 0.004) { const m = 0.5 * (s0 + s1); s0 = m - 0.002; s1 = m + 0.002; }
+    S.sel = [s0, s1, j * Math.PI / NT, (j + 1) * Math.PI / NT]; S.selP[0] = (sel.k + 0.5) * Math.PI / NT; S.selP[1] = 0.5 * Math.PI / NT; S.selP[2] = sel.face ? 2 : 1;
+    if (now - lastCell < 300) return; lastCell = now; el.hidden = false;
+    const xm = 0.5 * (x0 + x1), q = (a) => interp(st.x, a, xm), la = 90 - (j + 1) * 180 / NT, lb = 90 - j * 180 / NT, lat = (v) => Math.abs(v) < 0.05 ? '0°' : Math.abs(v).toFixed(1) + '° ' + (v > 0 ? 'north' : 'south'), v = q(st.vconv), km = st.R / 1e5;
+    let ii = 0; while (ii < n - 2 && st.x[ii + 1] <= xm) ii++; const conv = st.conv[ii] > 0;
+    let h = '<b>' + (flowCell ? 'Flow-model cell ' + (i + 1) + ' of ' + snap.NR + ' in depth, ' + (j + 1) + ' of ' + NT + ' in latitude' : 'Structure shell ' + (is + 1) + ' of ' + (n - 1) + (snap ? ' (below the flow model\'s inner edge)' : '')) + '</b>' +
+      '<br>Radius: ' + (x0 * 100).toFixed(2) + '% to ' + (x1 * 100).toFixed(2) + '% of the star\'s (' + fmt((x1 - x0) * km, 2) + ' km thick)' +
+      '<br>Latitude: ' + lat(la) + ' to ' + lat(lb) + (sel.face ? '' : '; the cell is a ring around the axis, and the marked sector only shows where you clicked') +
+      '<br>Temperature: ' + fmt(q(st.T), 3) + ' K; density: ' + fmt(q(st.rho), 2) + ' g/cm³' +
+      '<br>' + (conv ? 'Convective, overturning at ' + fmt(v / 1e5, 2) + ' km/s' : 'Radiative (no overturning)');
+    if (flowCell) { const Om = snap.Om[i * NT + j], B = snap.B[i * NT + j]; if (isFinite(st.rot.period)) h += '<br>Rotation: once in ' + fmt(st.rot.period / Om, 3) + ' days (' + fmt(1e9 * Om / (st.rot.period * 86400), 3) + ' nHz)';
+      h += '<br>Field along the rotation: ' + (B >= 0 ? '+' : '−') + fmt(Math.abs(B), 2) + ' × the field in balance with convection'; }
+    el.innerHTML = h; }
   function buildTextures() {
     const st = cur.star; if (!st || !view) return; const n = st.x.length, field = $('field').value, stretch = $('stretch').checked, M = st.M;
-    const sOf = st.x.map((x, i) => stretch ? 0.5 * (x + Math.cbrt(st.m[i] / M)) : x); for (let c = 0; c < TW; c++) colX[c] = interp(sOf, st.x, (c + 0.5) / TW);
+    const sOf = st.x.map((x, i) => stretch ? 0.5 * (x + Math.cbrt(st.m[i] / M)) : x); for (let c = 0; c < TW; c++) colX[c] = interp(sOf, st.x, (c + 0.5) / TW); view.map = { x: st.x, s: sOf };
+    { const re = cellEdges(), gt = new Uint8Array(TW * 4); if (re) for (const e of re) { const c0 = interp(st.x, sOf, e) * TW - 0.5; for (let c = Math.max(0, Math.floor(c0 - 2)); c <= Math.min(TW - 1, Math.ceil(c0 + 2)); c++) gt[c * 4] = Math.max(gt[c * 4], 255 * clamp(1.6 - Math.abs(c - c0), 0, 1)); } view.setGrid(gt, TW); view.S.selP[3] = re ? interp(st.x, sOf, re[0]) : 2; view.S.grid[0] = snap ? snap.NT : 40; view.S.grid[1] = 2 * view.S.grid[0]; }
     const lT = st.T.map(Math.log10), lTmin = lT[n - 1], lTmax = lT[0], epsMax = Math.max(...st.eps, 1e-30), vmax = Math.max(...st.vconv, 1), bands = layerBands(st);
     let omin = 1e9, omax = -1e9, bmax = 1e-9, amax = 1e-9; if (snap) for (let k = 0; k < snap.Om.length; k++) { omin = Math.min(omin, snap.Om[k]); omax = Math.max(omax, snap.Om[k]); bmax = Math.max(bmax, Math.abs(snap.B[k])); amax = Math.max(amax, Math.abs(snap.A[k])); }
     const omid = 0.5 * (omin + omax), ohalf = Math.max(0.5 * (omax - omin), 0.005); view.range = { omin, omax, bmax, amax };
@@ -493,6 +517,7 @@
     $('fitgo').onclick = fitStar; $('evstop').onclick = () => { evoStop = true; }; $('evbirth').onclick = () => evolveStar('birth'); $('evon').onclick = () => evolveStar('on'); $('evend').onclick = () => evolveStar('end'); $('mdeg').onchange = () => modeMenus(true); $('rkind').onchange = () => rosMenus(true); $('gstage').onchange = drawGrid; $('rm').onchange = () => rosMenus(false); $('mn').onchange = $('mm').onchange = pickMode; $('preset').onchange = () => pick($('preset').value); $('field').onchange = () => { dirtyTex = true; legend(); }; $('stretch').onchange = () => { dirtyTex = true; }; $('cut').onchange = () => { view.S.cut = $('cut').checked ? 1 : 0; };
     $('prof').onchange = $('xaxis').onchange = () => { dirtyCharts = true; }; $('tsel').onchange = () => { slope.reset(); dirtyCharts = true; }; $('pause').onclick = () => { running = !running; $('pause').textContent = running ? 'Pause' : 'Run'; flow.postMessage({ cmd: 'run', run: running }); }; $('seed').onclick = () => flow.postMessage({ cmd: 'seed', amp: 0.5 });
     const q = new URLSearchParams(location.search), first = self.PRESET_DATA[q.get('star')] ? q.get('star') : 'sun'; $('preset').value = first; if (q.get('field')) $('field').value = q.get('field'); if (q.get('stretch')) $('stretch').checked = true;
+    $('gridon').onchange = () => { view.S.grid[2] = $('gridon').checked ? 1 : 0; }; $('cellbtn').onclick = () => { const on = !view.S.onPick; view.S.onPick = on ? onPick : null; if (!on) sel = null; $('cellbtn').classList.toggle('on', on); $('cellbtn').textContent = on ? 'Clear the highlighted cell' : 'Highlight a grid cell'; $('cellhint').hidden = !on; $('gl').classList.toggle('picking', on); };
     const shared = readLink(); $('share').onclick = share;
     const begin = shared ? (async () => { $('preset').value = shared.k; $('status').textContent = 'loading shared run…'; if (shared.fd && FIELDS.some((q) => q[0] === shared.fd)) $('field').value = shared.fd; $('cut').checked = !!shared.cut; view.S.cut = shared.cut ? 1 : 0; $('stretch').checked = !!shared.st;
       if (shared.f) { for (const k in fpar) if (isFinite(shared.f[k])) { fpar[k] = +shared.f[k]; if (fEl[k]) fEl[k].set(fpar[k]); } flow.postMessage({ cmd: 'params', params: fpar }); }
@@ -508,7 +533,7 @@
         if (dirtyTex && now - lastTex > (st.puls ? 60 : 150)) { buildTextures(); dirtyTex = false; lastTex = now; }
         if (view.modeSel && view.modeFn) { if (anim) view.mphase = ((view.mphase || 0) + dt * 2 * Math.PI / 3) % (2 * Math.PI); S.mode = [view.modeSel[0], view.modeSel[1], 1, view.mphase || 0]; } else S.mode = [0, 0, 0, 0];
         if (view.ros) { const [k, m] = view.ros, f = rosFreq(k, m); if (anim && isFinite(view.spinPeriod)) view.rphase = ((view.rphase || 0) + 2 * Math.PI / view.spinPeriod * dt * (f === null ? 0.04 * m : f)) % (2 * Math.PI * 1000); S.ros = [k, m, rosCrit(k, m), view.rphase || 0]; } else S.ros = [0, 0, 0, 0];
-        activity(dt, anim); view.draw();
+        activity(dt, anim); cellFrame(now); view.draw();
         if (dirtyCharts && now - lastChart > 300) { lastChart = now; dirtyCharts = false; drawProfile(); drawFlowCharts(); drawSplit(); drawShear(); drawMode(); drawRos(); drawGrid(); slope.draw($('cslope')); bfly.draw($('cbfly')); drawSpots(); drawLight(); drawHR(); }
         const td = st.conv_.tdiff; $('overlay').innerHTML = (isFinite(st.rot.period) ? 'One turn shown every ' + view.spinPeriod.toFixed(0) + ' s (real: ' + fmt(st.rot.period) + ' days). ' : '') + (st.puls ? 'One pulsation every ' + view.pulsPeriod + ' s (real: ' + fmt(st.puls.period) + ' days). ' : '') +
           (snap ? '<br>' + (snap.warm ? 'Spinning up the flow model at full speed. ' : '') + 'Flow model time: ' + snap.time.toFixed(3) + ' diffusion times' + (isFinite(td) ? ' (one is roughly ' + fmt(td, 2) + ' years)' : '') + '; strongest field ' + fmt(snap.diag.bmax, 2) + ' × the field in balance with convection.' : '');

@@ -32,3 +32,4 @@ table { width: 100%; border-collapse: collapse; } td, th { padding: 2px 4px; tex
 #share { background: #1b2233; color: #cfd8ea; border: 1px solid #344058; border-radius: 4px; padding: 2px 8px; font: inherit; font-size: 12px; cursor: pointer; }
 @media (max-width: 650px) { #left, #right { padding: 8px; } canvas { max-width: 100%; } select, button, input[type=range] { min-height: 30px; } table { font-size: 12px; } }
 @media (max-width: 1000px) { #mid { order: -1; height: 56vh; } }
+#cellinfo { position: absolute; left: 10px; top: 10px; max-width: 330px; padding: 8px 10px; background: rgba(12, 16, 26, .82); border: 1px solid #3fd8cf; border-radius: 6px; color: #dfe6f2; font-size: 12px; line-height: 1.45; pointer-events: none; } #cellinfo b { color: #7ff0e6; } #gl.picking { cursor: crosshair; } #cellbtn.on { border-color: #3fd8cf; color: #7ff0e6; }

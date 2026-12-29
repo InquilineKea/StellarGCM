@@ -25,6 +25,9 @@
   <h2>View</h2>
   <label>Cut faces show<select id="field"></select></label>
   <label class="chk"><input type="checkbox" id="cut" checked> Cut away an octant</label>
+  <label class="chk"><input type="checkbox" id="gridon"> Show the flow model's grid</label>
+  <div class="row"><button id="cellbtn">Highlight a grid cell</button></div>
+  <p class="hint" id="cellhint" hidden>Click the surface or a cut face to mark the grid cell there; drag still turns the star. Press the button again to clear.</p>
   <label class="chk"><input type="checkbox" id="stretch"> Stretch the core (plot by mass, not radius)</label>
   <label class="chk"><input type="checkbox" id="spin" checked> Spin and pulsate</label>
   <label class="chk"><input type="checkbox" id="actv" checked> Spots, loops and flares</label>
@@ -38,7 +41,7 @@
   <div id="legend"></div>
   <p class="hint">Drag to turn the star, scroll to zoom.</p>
 </section>
-<section id="mid"><canvas id="gl"></canvas><div id="overlay"></div></section>
+<section id="mid"><canvas id="gl"></canvas><div id="cellinfo" hidden></div><div id="overlay"></div></section>
 <section id="right">
   <div id="stats"></div>
   <h2>Layers, centre to surface</h2><div id="zones"></div>

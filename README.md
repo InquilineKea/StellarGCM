@@ -271,6 +271,24 @@ so its onset is good to about 0.05 Suns; small cores in starting models at 1.1 t
 by mid-life. Tracks with a convective core take small steps and stop after 400, so the later stages
 have gaps above 1.25 Suns. No mixing beyond convective boundaries, no helium settling, no rotation.
 
+## Grid cells on the star
+
+"Show the flow model's grid" draws the flow model's cells on the cut faces (60 in depth, 40 in
+latitude, finer near the tachoclines) and its latitude bands on the surface. "Highlight a grid
+cell" then lets a click on the surface or a cut face mark the cell there and lists its radius
+range, thickness, latitude range, temperature, density, whether it convects, and the flow model's
+rotation rate and field in it, updated as the model runs. Below the flow model's inner edge the
+click marks a shell of the structure model. The flow model has no longitude: each cell is a ring
+around the axis, so the ring shows on both vertical cut faces and all round the equatorial one,
+and the sector marked on the surface, like the longitude lines of the grid, is only a marker.
+A click is cast as the same ray the picture is drawn with; the bulge of a displayed oscillation
+mode is ignored.
+
+The picture also has: shading where the cut faces meet, a fine line where convective and radiative
+layers meet, a bright photosphere edge on the cut, a glow that follows the flattened shape of fast
+rotators, round background stars with a faint band, and a soft roll-off of the brightest light.
+These are drawing choices and carry no physics.
+
 ## What drives or damps the pulsation
 
 The page tests the five lowest radial modes for growth (`node tools/drive.js all` prints the same).
