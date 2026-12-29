@@ -65,9 +65,12 @@
   <h2>Simulated power spectrum</h2><canvas id="cspec" class="chart"></canvas>
   <h2>Rotational splitting</h2><div id="split"></div>
   <h2>Sound speed through the star</h2><canvas id="csound" class="chart"></canvas><p class="note" id="soundnote"></p>
+  <h2>Where convection and burning change (0.9 to 1.6 Suns)</h2>
+  <label>Stage of core hydrogen burning<select id="gstage"><option value="0">start (uniform star)</option><option value="1">half the core hydrogen left</option><option value="2">one seventh left</option></select></label>
+  <canvas id="cgenv" class="chart"></canvas><canvas id="cgcno" class="chart"></canvas><p class="note" id="gridnote"></p>
   <h2>Temperature and brightness (HR diagram)</h2><canvas id="chr" class="chart tall"></canvas>
 </section>
 </main>
-<script src="presets-data.js"></script><script src="seismo-data.js"></script><script src="view3d.js"></script><script src="activity.js"></script><script src="app.js"></script>
+<script src="presets-data.js"></script><script src="grid-data.js"></script><script src="seismo-data.js"></script><script src="view3d.js"></script><script src="activity.js"></script><script src="app.js"></script>
 </body>
 </html>

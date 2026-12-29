@@ -217,6 +217,40 @@ whose radius does not join the envelope's; only its envelope and pulsation perio
 The presets are not fitted to these stars. Sirius and Vega come out too faint, and Achernar too
 small.
 
+## Where convection and burning change (0.9 to 1.6 Suns)
+
+`tools/grid.js` evolves one non-rotating star along the main sequence and prints, at every step, the
+base and mass of the outer convection zone, the turnover time there, the mass of the convective core,
+the centre temperature and the CNO share of the energy. `tools/gridbuild.py` collects 45 such tracks
+(15 masses, metals 0.010, 0.018, 0.030, helium rising with metals) plus 30 extra starting models into
+`web/grid-data.js`, which the page charts with the current star marked.
+
+Starting models (uniform composition):
+
+| Metals | Tachocline moves outward fastest from | Outer zone below 0.001 of the mass | Convective core appears |
+|---|---|---|---|
+| 0.010 | about 1.03 Suns (6,000 K) | 1.13 Suns, 6,280 K | 1.07 Suns |
+| 0.018 | about 1.15 Suns (6,070 K) | 1.23 Suns, 6,270 K | 1.15 Suns |
+| 0.030 | about 1.2 Suns (6,000 K) | 1.32 Suns, 6,300 K | 1.17 Suns |
+
+- **Tachocline against mass.** At the Sun's metals its base moves outward by 0.25 of the radius per
+  solar mass near 0.93 Suns and by 0.6 to 0.7 from about 1.15 Suns upward, then at a steady rate until
+  the zone is gone (1.4 to 1.45 Suns). The speed-up is spread over 0.95 to 1.15 Suns, not a kink.
+- **Kraft break.** The mass in the outer zone falls ever faster: a factor of 2,000 per solar mass at
+  the Sun, 10^11 per solar mass at 1.25 Suns. It crosses a thousandth of the star's mass at a surface
+  temperature of 6,270 to 6,300 K whatever the metals, with a turnover time of 2 to 3 days at the
+  base. So in this model the break is a temperature, and its mass shifts with metals.
+- **pp to CNO.** The CNO share rises smoothly; there is no sharp cutoff. In a starting model it is
+  below a quarter up to 1.6 Suns. With half the core hydrogen left it reaches a half at 1.51 Suns
+  (metals 0.018) and 1.46 Suns (0.030), at a centre temperature of 20 to 21 million K. At a fixed mass
+  more metals make the centre cooler (by 0.1 to 0.2 million K from 0.018 to 0.030) and still raise
+  the CNO share: the extra catalyst outweighs the cooling from higher opacity.
+
+Limits: the convective-core mass is resolved only to the mesh in mass (steps of about 0.005 to 0.01),
+so its onset is good to about 0.05 Suns; small cores in starting models at 1.1 to 1.2 Suns disappear
+by mid-life. Tracks with a convective core take small steps and stop after 400, so the later stages
+have gaps above 1.25 Suns. No mixing beyond convective boundaries, no helium settling, no rotation.
+
 ## Rossby and inertial waves
 
 Slow waves restored by the Coriolis force, with periods of months. The left panel draws one on the
