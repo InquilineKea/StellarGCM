@@ -213,6 +213,7 @@ the papers.
 |---|---|---|---|
 | Alpha Centauri A | 1.223, 1.52, 5,796 K, 4.6 Gyr | 1.223, 1.51, 5,748 K, about 6.2 Gyr | 104.7 |
 | 16 Cygni A | 1.218, 1.56, 5,844 K, 6.8 Gyr | 1.216, 1.55, 5,830 K, 6.8 ± 0.4 Gyr (Metcalfe et al. 2012) | 104.4 |
+| Upsilon Andromedae A | 1.553, 3.06, 6,126 K, 4.2 Gyr (core hydrogen gone; radius not reached) | 1.58, 3.34, 6,208 K (Wikipedia) | 77.2 |
 | Delta Pavonis | 1.198, 1.32, 5,656 K, 7.4 Gyr | 1.197, 1.24, about 5,600 K | 107.6 (frequency of maximum power 2,330) |
 | Tau Ceti | 0.800, 0.54, 5,536 K, 8.8 Gyr | 0.80, 0.48, 5,382 K, 8 to 10 Gyr | 168.6 |
 | Proxima Centauri | 0.184, 0.00070, 2,188 K | 0.162, 0.00157, 2,833 K | 652 |
