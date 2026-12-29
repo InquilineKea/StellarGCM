@@ -33,7 +33,7 @@
     o.nuDyn = Math.sqrt(C.G * M / (R * R * R)) / (2 * Math.PI); o.w2of = (nu) => Math.pow(nu / o.nuDyn, 2);
     let tau = 0; const t = f(); for (let i = 1; i < n; i++) { tau += (p[i].r - p[i - 1].r) * 0.5 * (1 / o.c[i] + 1 / o.c[i - 1]); t[i] = tau; } o.tau = t; o.T = tau + p[0].r / o.c[0];
     const q = p[n - 1]; o.nuAc = 0; for (let i = n - 1; i >= 0 && (p[i].atm || i === n - 1); i--) o.nuAc = Math.max(o.nuAc, o.c[i] * p[i].rho * p[i].g / (4 * Math.PI * p[i].P)); o.Teff = pr.Teff; o.L = pr.L;
-    return o;
+    o.pts = p; return o;
   }
   // ---- radial modes -----------------------------------------------------------------------------------------------------------------
   function radial(m, w2, rec) {
@@ -147,5 +147,47 @@
     for (let i = 0; i < n; i += ks) { o.x.push(m.x[i]); o.xr.push(xr[i] / s); o.xh.push(xh[i] / s); o.er.push(m.x[i] * Math.sqrt(m.rho[i]) * xr[i] / em); }
     return o;
   }
-  g.StarSeismo = { prepare, tune, density, analyse, radial, nonradial, eigen, modeShape };
+  // ---- driving and damping of a radial mode by heat flow -------------------------------------------------------------------------------
+  // The motion is the adiabatic mode's (zeta = xi / r, p = dP/P); the heat equation is then solved for the entropy change s = dS / cp that
+  // the motion forces, as a complex amplitude (time dependence exp(i w t)):
+  //     i w cp T s = -d(dL)/dm,     dL / L_rad = 4 zeta + (4 - kT) dT/T - kr drho/rho + (d(dT/T)/d ln P) / grad,
+  //     dT/T = gradAd p + s,        drho/rho = p / Gamma1 - delta s,
+  // with kT, kr the opacity's slopes in temperature and density. The convective luminosity is held fixed ("frozen convection"), the centre is
+  // adiabatic and the photosphere radiates as a black body, dL/L = 2 zeta + 4 dT/T. Deep down s vanishes and this is the quasi-adiabatic
+  // work integral; near the surface, where the gas holds little heat, s adjusts until the luminosity change passes through unchanged.
+  // Growth rate of the amplitude: eta = -(1 / 2 w) Sum cp T gradAd p Im(s) dm / Int xi^2 dm. See Cox 1980, Theory of Stellar Pulsation.
+  // Left out: the back-reaction of s on the motion, the response of convection, and changes in burning.
+  function drive(pr, nu) {
+    const m = prepare(pr), N = m.n, P = m.pts, n = (() => { let k = N; while (k > 2 && P[k - 1].atm) k--; return k; })(), w2 = m.w2of(nu * 1e-6), w = 2 * Math.PI * nu * 1e-6, rec = { z: new Float64Array(N), p: new Float64Array(N) }; radial(m, w2, rec);
+    const f = () => new Float64Array(n), th = f(), B = f(), A0 = f(), e = 0.01, le = Math.log((1 + e) / (1 - e));
+    for (let i = 0; i < n; i++) { const q = P[i], zb = 1 + q.Y + 6 * q.co, kT = Math.log(S.opacity(q.rho, q.T * (1 + e), q.X, q.Z, zb) / S.opacity(q.rho, q.T * (1 - e), q.X, q.Z, zb)) / le,
+        kr = Math.log(S.opacity(q.rho * (1 + e), q.T, q.X, q.Z, zb) / S.opacity(q.rho * (1 - e), q.T, q.X, q.Z, zb)) / le; th[i] = q.gradAd * rec.p[i];
+      A0[i] = 4 * rec.z[i] + (4 - kT) * th[i] - kr * rec.p[i] / m.G1[i]; B[i] = 4 - kT + kr * q.delta; }
+    // half points k = i + 1/2: dL_k = Lr_k [a_k + bm_k s_i + bp_k s_{i+1}]
+    const Lr = f(), a = f(), bm = f(), bp = f(), C_ = f();
+    for (let i = 0; i < n - 1; i++) { const q0 = P[i], q1 = P[i + 1], dlp = Math.log(q1.P / q0.P), gr = Math.max(0.5 * (q0.grad + q1.grad), 1e-3), d = 1 / (dlp * gr), fc = Math.min(1, Math.max(0, 0.5 * ((q0.fconv || 0) + (q1.fconv || 0))));
+      Lr[i] = (1 - fc) * Math.max(0.5 * (q0.L + q1.L), 0); a[i] = 0.5 * (A0[i] + A0[i + 1]) + (th[i + 1] - th[i]) * d; bm[i] = 0.5 * B[i] - d; bp[i] = 0.5 * B[i + 1] + d; }
+    Lr[n - 1] = (1 - Math.min(1, P[n - 1].fconv || 0)) * P[n - 1].L; a[n - 1] = 2 * rec.z[n - 1] + 4 * th[n - 1]; bm[n - 1] = 4; bp[n - 1] = 0; // photosphere
+    for (let i = 1; i < n; i++) { const dm = 0.5 * ((i < n - 1 ? P[i + 1].m : P[i].m) - P[i - 1].m); C_[i] = w * P[i].cp * P[i].T * dm; }
+    // node i (1..n-1): i C s_i + Lr_i (a_i + bm_i s_i + bp_i s_{i+1}) - Lr_{i-1} (a_{i-1} + bm_{i-1} s_{i-1} + bp_{i-1} s_i) = 0, s_0 = 0; complex Thomas algorithm
+    const sr = f(), si = f(), cr = f(), ci = f(), dr = f(), di = f();
+    for (let i = 1; i < n; i++) { const lo = i > 1 ? -Lr[i - 1] * bm[i - 1] : 0, up = i < n - 1 ? Lr[i] * bp[i] : 0, rhs = -(Lr[i] * a[i] - Lr[i - 1] * a[i - 1]); let br = Lr[i] * bm[i] - Lr[i - 1] * bp[i - 1], bi = C_[i], rr = rhs, ri = 0;
+      if (i > 1) { br -= lo * cr[i - 1]; bi -= lo * ci[i - 1]; rr -= lo * dr[i - 1]; ri -= lo * di[i - 1]; } const dn = br * br + bi * bi; cr[i] = up * br / dn; ci[i] = -up * bi / dn; dr[i] = (rr * br + ri * bi) / dn; di[i] = (ri * br - rr * bi) / dn; }
+    for (let i = n - 1; i >= 1; i--) { const nr = i < n - 1 ? sr[i + 1] : 0, ni = i < n - 1 ? si[i + 1] : 0; sr[i] = dr[i] - (cr[i] * nr - ci[i] * ni); si[i] = di[i] - (cr[i] * ni + ci[i] * nr); }
+    let it = n - 1, heat = 0; const need = pr.L * 2 * Math.PI / w; while (it > 1) { heat += 0.5 * (P[it].cp * P[it].T + P[it - 1].cp * P[it - 1].T) * (P[it].m - P[it - 1].m); if (heat > need) break; it--; } // transition layer: heat content above = energy radiated in one period
+    let W = 0, I = 0; const cum = [], lt = [], ks = Math.max(1, Math.floor(n / 500)), parts = { core: 0, deep: 0, he2: 0, h: 0 };
+    for (let i = 1; i < n; i++) { const b = P[i], dw = -C_[i] * th[i] * si[i], xi = 0.5 * (rec.z[i] * b.r + rec.z[i - 1] * P[i - 1].r); W += dw; I += xi * xi * (b.m - P[i - 1].m);
+      const T = b.T; if (T > 2e6) parts.core += dw; else if (T > 7e4) parts.deep += dw; else if (T > 2.5e4) parts.he2 += dw; else parts.h += dw;
+      if (i % ks === 0 || i === n - 1) { cum.push(W); lt.push(Math.log10(T)); } }
+    const E2 = 2 * w * w * I, eta = W / E2, k = 1 / E2; for (const key in parts) parts[key] *= k;
+    let fc = 0; for (let i = Math.max(it - 3, 0); i <= Math.min(it + 3, n - 1); i++) fc = Math.max(fc, P[i].fconv || 0);
+    return { nu, eta, perCycle: eta / (nu * 1e-6), parts, Ttrans: P[it].T, xtrans: m.x[it], fconv: fc, logT: lt, cum: cum.map((v) => v * k / (nu * 1e-6)) };
+  }
+  // The lowest radial modes' growth rates. verdict: 'driven', 'damped', or 'convective' where convection carries most of the heat at the
+  // transition layer, so that the heat-flow calculation here does not decide the mode's fate.
+  function driveAll(pr, modes, count) {
+    const out = []; for (const q of modes.filter((v) => v.l === 0).slice(0, count || 5)) { const r = drive(pr, q.nu); out.push({ n: q.n, nu: q.nu, perCycle: r.perCycle, parts: r.parts, Ttrans: r.Ttrans, fconv: r.fconv, verdict: r.fconv > 0.5 ? 'convective' : r.eta > 0 ? 'driven' : 'damped', logT: out.length ? null : r.logT, cum: out.length ? null : r.cum }); }
+    return out;
+  }
+  g.StarSeismo = { prepare, tune, density, analyse, radial, nonradial, eigen, modeShape, drive, driveAll };
 })(typeof self !== 'undefined' ? self : globalThis);

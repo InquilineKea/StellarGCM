@@ -5,7 +5,7 @@ function build(p, u, giant) { const st = SM.star(giant ? p : SM.withOmega(p, u),
 onmessage = (e) => {
   const m = e.data, t0 = Date.now();
   try {
-    if (m.cmd === 'seismo') { const st = SM.star(m.giant ? m.p : SM.withOmega(m.p, m.u), m.giant ? false : undefined); const pr = st.profile(m.u, 0.012); mesh = self.StarSeismo.tune(self.StarSeismo.prepare(pr), 3); meshFor = m.id; postMessage({ id: m.id, ok: true, seis: self.StarSeismo.analyse(pr, { lmax: 3, mesh }), ms: Date.now() - t0 }); return; }
+    if (m.cmd === 'seismo') { const st = SM.star(m.giant ? m.p : SM.withOmega(m.p, m.u), m.giant ? false : undefined); const pr = st.profile(m.u, 0.012); mesh = self.StarSeismo.tune(self.StarSeismo.prepare(pr), 3); meshFor = m.id; const seis = self.StarSeismo.analyse(pr, { lmax: 3, mesh }); try { seis.drive = self.StarSeismo.driveAll(pr, seis.modes, 5); } catch (e) { seis.drive = []; } postMessage({ id: m.id, ok: true, seis, ms: Date.now() - t0 }); return; }
     if (m.cmd === 'mode') { if (!mesh || meshFor !== m.star) { postMessage({ id: m.id, ok: false, shape: true }); return; } postMessage({ id: m.id, ok: true, shape: self.StarSeismo.modeShape(mesh, m.l, m.nu, 0, m.env), l: m.l, nu: m.nu }); return; }
     if (m.cmd === 'fit') { // mass and radius from the seismic scaling relations, then the core hydrogen (age) that gives the model that radius
       const Ms = Math.pow(m.numax / 3090, 3) * Math.pow(m.dnu / 135.1, -4) * Math.pow(m.teff / 5777, 1.5), Rs = m.numax / 3090 * Math.pow(m.dnu / 135.1, -2) * Math.sqrt(m.teff / 5777), fit = { M: Ms, R: Rs, ok: false };

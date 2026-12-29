@@ -270,6 +270,33 @@ so its onset is good to about 0.05 Suns; small cores in starting models at 1.1 t
 by mid-life. Tracks with a convective core take small steps and stop after 400, so the later stages
 have gaps above 1.25 Suns. No mixing beyond convective boundaries, no helium settling, no rotation.
 
+## What drives or damps the pulsation
+
+The page tests the five lowest radial modes for growth (`node tools/drive.js all` prints the same).
+The motion is taken from the adiabatic mode. The heat equation is then solved for the entropy
+change that motion forces through the star, with the opacity's slopes from the tables, a
+black-body photosphere and the convective heat flow held fixed. The work this does on the mode
+gives the amplitude's growth per cycle, split into the deep layers, the helium ionisation zone
+(25,000 to 70,000 K) and the hydrogen zone above it.
+
+| Preset | Fundamental, per cycle | Result | Expected |
+|---|---|---|---|
+| RR Lyrae | +0.77% (deep −0.83%, helium +1.0%, hydrogen +0.59%) | fundamental and two overtones grow | pulsates |
+| Cepheid (Delta Cephei) | +0.75% (deep −1.2%, helium +0.66%, hydrogen +1.3%) | fundamental and two overtones grow | pulsates in the fundamental |
+| Delta Scuti (slow) | +0.00002% | all tested modes grow, slowly | pulsates |
+| Altair | −0.00003% | fundamental and first overtone die away, second overtone grows | low-amplitude Delta Scuti star |
+| Sirius, Vega, Achernar | −0.0002%, −0.001%, −0.02% | all die away | stable |
+| Sun and other stars with deep surface convection | | undecided | damped, rung by convection |
+
+Limits. The entropy change does not act back on the motion, so periods are unchanged and strongly
+non-adiabatic stars (the AGB star) are out of reach. Convection is held fixed, so the cool edge of
+the instability strip cannot be found, and wherever convection carries most of the heat in the
+layer that matters the page says "undecided" and does not quote the rate as a result. It
+cannot say which mode wins or how large the pulsation gets; the animation's amplitude and the
+strip edges in the stats panel still come from the fitted rules. Growth rates of one percent per
+cycle are the right order for RR Lyrae stars and Cepheids, from memory; they were not checked
+against published values.
+
 ## Internal rotation against the measured Sun
 
 With a Sun preset loaded, the note under "Rotation rate through the star" compares the flow model
